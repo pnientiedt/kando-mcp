@@ -1,6 +1,7 @@
 ---
 description: Autonomously work one or more Kando targets (board keys and/or KEY-N stories/subtasks) to completion.
 argument-hint: <target> [target ...]
+model: sonnet
 ---
 
 Load the `kando-autonomous-loop` skill and run its coordinator loop for the target(s): **$ARGUMENTS**

@@ -7,6 +7,30 @@ const skill = readFileSync(
   'utf8',
 );
 
+const skillDir = join(__dirname, '..', 'skills', 'kando-autonomous-loop');
+const ref = (name: string) => readFileSync(join(skillDir, name), 'utf8');
+const asyncFallback = ref('async-fallback.md');
+const redFlush = ref('red-flush.md');
+
+describe('kando-autonomous-loop slimmed skill + reference files', () => {
+  const refs = ['red-flush.md', 'async-fallback.md', 'verify-commands.md', 'retire-branch.md'];
+
+  it('SKILL.md is at most 18 KB', () => {
+    expect(Buffer.byteLength(skill, 'utf8')).toBeLessThanOrEqual(18 * 1024);
+  });
+
+  it.each(refs)('%s exists and SKILL.md says when to read it', (f) => {
+    expect(ref(f).length).toBeGreaterThan(200);
+    expect(skill).toMatch(new RegExp(`[Rr]ead \`${f.replace('.', '\\.')}\``));
+  });
+
+  it('references live under skills/ (shipped via package files) and init copies the tree', () => {
+    const pkg = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf8'));
+    expect(pkg.files).toContain('skills');
+    expect(readFileSync(join(__dirname, 'init.ts'), 'utf8')).toMatch(/for \(const dir of \['skills'/);
+  });
+});
+
 describe('kando-autonomous-loop branch pruning', () => {
   it('prunes leftovers before cutting the new loop branch', () => {
     const prune = skill.indexOf("git branch --merged <base> --list 'kando-loop/*'");
@@ -37,39 +61,39 @@ describe('kando-autonomous-loop async dispatch', () => {
   });
 
   it('has a fallback for a missing notification using board state and branch commits', () => {
-    expect(skill).toMatch(/ScheduleWakeup/);
-    expect(skill).toMatch(/notification never arrives/i);
-    expect(skill).toMatch(/commit alone is never/i);
+    expect(asyncFallback).toMatch(/ScheduleWakeup/);
+    expect(asyncFallback).toMatch(/notification never arrives/i);
+    expect(asyncFallback).toMatch(/commit alone is never/i);
   });
 });
 
 describe('kando-autonomous-loop async fallback evidence', () => {
   it('defines evidence per wait: new comment after dispatch, sha before SendMessage, review pass comment', () => {
-    expect(skill).toMatch(/posted after the (dispatch|SendMessage)/i);
-    expect(skill).toMatch(/only completion evidence/i);
-    expect(skill).toMatch(/commit alone is never (sufficient|evidence)/i);
-    expect(skill).not.toMatch(/or a new commit past the sha/i);
-    expect(skill).toMatch(/1800/);
-    expect(skill).toMatch(/review · pass <round>/);
+    expect(asyncFallback).toMatch(/posted after the (dispatch|SendMessage)/i);
+    expect(asyncFallback).toMatch(/only completion evidence/i);
+    expect(asyncFallback).toMatch(/commit alone is never (sufficient|evidence)/i);
+    expect(asyncFallback).not.toMatch(/or a new commit past the sha/i);
+    expect(asyncFallback).toMatch(/1800/);
+    expect(asyncFallback).toMatch(/review · pass <round>/);
   });
 
   it('bounds the fallback and never redispatches', () => {
-    expect(skill).toMatch(/after 3 wakes|at most 3 wakes/i);
-    expect(skill).toMatch(/human-needed[^.\n]*blocked|blocked[^.\n]*human-needed/i);
-    expect(skill).toMatch(/never redispatch/i);
+    expect(asyncFallback).toMatch(/after 3 wakes|at most 3 wakes/i);
+    expect(asyncFallback).toMatch(/human-needed[^.\n]*blocked|blocked[^.\n]*human-needed/i);
+    expect(asyncFallback).toMatch(/never redispatch/i);
   });
 
   it('names the armed wake as the only permitted timer and points the fixer dispatch to No silent waits', () => {
-    expect(skill).toMatch(/only permitted timer/i);
-    expect(skill).toMatch(/where available[^\n]*No silent waits[^\n]*\n?[^\n]*synthetic/i);
+    expect(asyncFallback).toMatch(/only permitted timer/i);
+    expect(redFlush).toMatch(/where available[^\n]*No silent waits[^\n]*\n?[^\n]*synthetic/i);
   });
 });
 
 describe('kando-autonomous-loop async fallback edge cases', () => {
   it('ignores stale wakes and uses ls-remote as push-round evidence', () => {
-    expect(skill).toMatch(/stale[^.\n]*ignore it|ignore[^.\n]*stale/i);
-    expect(skill).toMatch(/git ls-remote origin kando-loop\/<run-id>/);
-    expect(skill).toMatch(/review passed — push the branch[^\n]*(no new `done`|ls-remote)/);
+    expect(asyncFallback).toMatch(/stale[^.\n]*ignore it|ignore[^.\n]*stale/i);
+    expect(asyncFallback).toMatch(/git ls-remote origin kando-loop\/<run-id>/);
+    expect(asyncFallback).toMatch(/review passed — push the branch[^\n]*(no new `done`|ls-remote)/);
   });
 });
 
@@ -77,5 +101,141 @@ describe('kando-autonomous-loop dirty tree message', () => {
   it('names installer files as the cause when they are the only dirt', () => {
     expect(skill).toMatch(/only dirt[^.]*kando-mcp init|kando-mcp init[^.]*only dirt/i);
     expect(skill).toMatch(/chore: kando-mcp installieren|commit them/i);
+  });
+});
+
+describe('kando-autonomous-loop coordinator model', () => {
+  const command = readFileSync(join(__dirname, '..', 'commands', 'kando-loop.md'), 'utf8');
+  const readme = readFileSync(join(__dirname, '..', 'README.md'), 'utf8');
+
+  it('command frontmatter pins the coordinator to sonnet', () => {
+    const fm = command.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
+    expect(fm).toMatch(/^model: sonnet$/m);
+  });
+
+  it('skill no longer exempts the coordinator from model tiering', () => {
+    expect(skill).not.toMatch(/do not override your own model/i);
+    expect(skill).not.toMatch(/You are the exception/);
+    expect(skill).toMatch(/coordinator[^.\n]*sonnet/i);
+  });
+
+  it('skill still forbids a haiku reviewer', () => {
+    expect(skill).toMatch(/Never drop the reviewer to `haiku`/);
+  });
+
+  it('README names the coordinator model and how to override it', () => {
+    expect(readme).toMatch(/coordinator[^\n]*sonnet/i);
+    expect(readme).toMatch(/model: inherit|\/model/);
+  });
+});
+
+describe('kando-autonomous-loop minimal dispatch + contract in agent files', () => {
+  const worker = readFileSync(join(__dirname, '..', 'agents', 'kando-worker.md'), 'utf8');
+  const reviewer = readFileSync(join(__dirname, '..', 'agents', 'kando-reviewer.md'), 'utf8');
+
+  const templateLines = (heading: string) => {
+    const m = skill.match(new RegExp(`^## ${heading}[^\\n]*\\n([\\s\\S]*?)(?=^## )`, 'm'));
+    return (m?.[1] ?? '').split('\n').filter((l) => l.startsWith('> '));
+  };
+
+  it('worker dispatch template is minimal (<= 300 chars)', () => {
+    const lines = templateLines('Worker dispatch');
+    expect(lines.length).toBe(1);
+    expect(lines[0].length).toBeLessThanOrEqual(300);
+    expect(lines[0]).toMatch(/KEY-N/);
+    expect(lines[0]).toMatch(/in-progress/);
+  });
+
+  it('reviewer dispatch template is minimal (<= 300 chars)', () => {
+    const lines = templateLines('Reviewer dispatch');
+    expect(lines.length).toBe(1);
+    expect(lines[0].length).toBeLessThanOrEqual(300);
+    expect(lines[0]).toMatch(/<base-sha>\.\.HEAD/);
+  });
+
+  it('skill no longer spells out the full worker/reviewer contract', () => {
+    expect(skill).not.toMatch(/You are a Kando worker\. Work ONLY/);
+    expect(skill).not.toMatch(/You are an INDEPENDENT code reviewer/);
+  });
+
+  it('skill points the general-purpose fallback at the agent files', () => {
+    expect(skill).toMatch(/general-purpose[^\n]*agents\/kando-worker\.md|agents\/kando-worker\.md[^\n]*general-purpose/);
+    expect(skill).toMatch(/agents\/kando-reviewer\.md/);
+  });
+
+  it('worker agent carries the full contract', () => {
+    expect(worker).toMatch(/Tag `claude` FIRST/);
+    expect(worker).toMatch(/RED/);
+    expect(worker).toMatch(/review passed — push the branch/);
+    expect(worker).toMatch(/block it/);
+    expect(worker).toMatch(/Never push the (repo's )?base branch/i);
+    expect(worker).toMatch(/exactly (ONE|one) line/);
+    expect(worker).toMatch(/ready-for-review\|pushed\|blocked: <sha>/);
+    expect(worker).toMatch(/test-driven-development/);
+    expect(worker).toMatch(/do not load the `kando` skill|Do NOT load the `kando` skill/i);
+    expect(worker).not.toMatch(/follow the `kando` and `test-driven-development` skills/);
+    expect(worker).not.toMatch(/dispatching prompt carries the full working contract/);
+  });
+
+  it('worker agent does not list the Skill-loading of kando', () => {
+    expect(worker).not.toMatch(/Follow the `kando` skill's record-then-code gate/);
+  });
+
+  it('reviewer agent carries BLOCKING/ADVISORY and the pass comment', () => {
+    expect(reviewer).toMatch(/\*\*BLOCKING\*\*/);
+    expect(reviewer).toMatch(/\*\*ADVISORY\*\*/);
+    expect(reviewer).toMatch(/review · pass N/);
+    expect(reviewer).toMatch(/git diff <base-sha>\.\.HEAD/);
+    expect(reviewer).toMatch(/gamed|trivial/);
+  });
+
+  it('skill no longer requires workers to follow the kando skill', () => {
+    expect(skill).not.toMatch(/Every worker follows both/);
+  });
+});
+
+describe('human-needed bar is preserved', () => {
+  const worker = readFileSync(join(__dirname, '..', 'agents', 'kando-worker.md'), 'utf8');
+  for (const [name, text] of [['skill', skill], ['worker agent', worker]] as const) {
+    it(`${name} requires a real attempt before blocked`, () => {
+      expect(text).toMatch(/MUST have read the code, tried alternative approaches, used systematic debugging/);
+      expect(text).toMatch(/real attempt to reach green/);
+    });
+  }
+});
+
+describe('cheaper review rounds (KDO-176)', () => {
+  const worker = readFileSync(join(__dirname, '..', 'agents', 'kando-worker.md'), 'utf8');
+  const reviewer = readFileSync(join(__dirname, '..', 'agents', 'kando-reviewer.md'), 'utf8');
+
+  it('worker must self-check each acceptance criterion against a test before ready-for-review', () => {
+    expect(worker).toMatch(/acceptance criteri/i);
+    expect(worker).toMatch(/each criterion|every criterion|per criterion/i);
+    expect(worker).toMatch(/not (done|finished)/i);
+  });
+
+  it('reviewer lists what does NOT block and defaults doubt to ADVISORY', () => {
+    expect(reviewer).toMatch(/does NOT block|never block|NOT blocking/);
+    for (const w of ['style', 'naming', 'alternative', 'could also be tested', 'doc wording']) {
+      expect(reviewer.toLowerCase()).toContain(w);
+    }
+    expect(reviewer).toMatch(/in doubt[^\n]*ADVISORY|doubt[^\n]*ADVISORY/i);
+  });
+
+  it('reviewer does a delta review from pass 2', () => {
+    expect(reviewer).toMatch(/pass 2/);
+    expect(reviewer).toMatch(/<prev-sha>\.\.HEAD/);
+    expect(reviewer).toMatch(/review · pass N-1/);
+    expect(reviewer).toMatch(/only (if|when) needed/i);
+    expect(reviewer).toMatch(/fresh/i);
+  });
+
+  it('skill reviewer dispatch passes the previous sha', () => {
+    expect(skill).toMatch(/prev-sha/);
+  });
+
+  it('worker and reviewer trim test output', () => {
+    expect(worker).toMatch(/2>&1 \| tail -n 40/);
+    expect(reviewer).toMatch(/2>&1 \| tail -n 40/);
   });
 });

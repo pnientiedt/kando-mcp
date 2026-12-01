@@ -15,7 +15,7 @@ process.stdin.on('end', () => {
   } catch {
     prompt = '';
   }
-  if (!/kando|[A-Z]{2,10}-[0-9]+/i.test(prompt)) process.exit(0);
+  if (!(/kando/i.test(prompt) || /\b[A-Z]{2,10}-\d+\b/.test(prompt))) process.exit(0);
   process.stdout.write(`MANDATORY — Kando record-then-code gate (see the \`kando\` skill; re-read it now for THIS ticket).
 If this task corresponds to a Kando ticket KEY-N, before ANY repo Edit/Write for it you MUST:
   1) get_ticket(KEY-N)

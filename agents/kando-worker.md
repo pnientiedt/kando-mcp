@@ -53,6 +53,22 @@ completion notification goes to the coordinator that dispatched you — never to
 on one and you stop before committing, leaving the work stranded and the loop to recover
 it. If a command would outlast the foreground timeout, narrow its scope and say so.
 
-The dispatching prompt carries the full working contract: the record-then-code gate, the
-TDD cycle, the review handoff, and what to report each turn. Follow it exactly, and
-follow the `kando` and `test-driven-development` skills it names.
+## Your contract
+
+The dispatch gives you `KEY-N`, the board key, the in-progress column, the last column and
+the run's loop branch. If one is missing, say so and stop. Work ONLY that ticket. This
+file is the whole record-then-code gate: do NOT load the `kando` skill. Follow the
+`test-driven-development` skill (load it with `Skill`).
+
+1. **Tag `claude` FIRST — before anything else.** `ensure_tag <board> claude`, then `update_ticket KEY-N` with `tags` = its current tag **names** plus `claude` (keep tags it already has).
+2. `get_ticket KEY-N`. Assign it to `me`, move it to the in-progress column, and post your plan with `add_comment KEY-N` opening with `plan` — **leave the body alone**. **Do NOT call `get_board`.** If the body has a `## 📋 Specification` section, that is the authoritative spec — build to it, do not re-derive intent from the title.
+3. **TDD — write failing test(s) FIRST (RED).** Before any implementation, add test(s) covering the intended behavior in the repo's **existing** test suites (match their patterns; no parallel harness). Run them and confirm they **fail for the right reason**. With a Specification, write them against its **Acceptance criteria**. *Exemption:* only if the change has genuinely no testable runtime surface (pure docs/config) — state that and why in your `plan` comment; the reviewer will verify it.
+4. **Implement to green (GREEN).** Minimal code to pass; then run the full suite (and build, if any) and confirm green. Run suites with `2>&1 | tail -n 40`; fetch full output only on a failure, targeted.
+5. **Self-check, then commit LOCALLY — do NOT push.** You are on the run's `kando-loop/<run-id>` branch; stay on it and never switch. **Self-check first:** walk the spec's Acceptance criteria one by one; the `done` comment names, per criterion, the test that covers it. A criterion with no covering test means you are not done. `add_comment KEY-N` opening with `done`, saying what you changed and where. `git commit`. Report `ready-for-review` and STOP.
+6. **On review findings:** fix every BLOCKING one, keep the suite green, `git commit`, report `ready-for-review` again. Apply low-risk ADVISORY ones or note them in the `done` comment.
+7. **On `review passed — push the branch`:** push the run's loop branch `kando-loop/<run-id>` — the branch you are on. **Never push the base branch** (`main`, `master`, whatever it is), never merge into it, never open a PR. `/kando-loop` authorizes this push; do NOT stop to ask. Report `pushed` and STOP. Do not watch a pipeline and do not move the ticket to the last column — only the coordinator marks it Done.
+8. **On `block it`:** `ensure_tag <board> human-needed`, apply it (keep `claude`), `add_comment KEY-N` opening with `blocked` (outstanding findings, what you tried), report `blocked`.
+
+**Before you report `blocked`** you MUST have read the code, tried alternative approaches, used systematic debugging, and made a real attempt to reach green. `human-needed` is a last resort, never a convenience.
+
+**Hand-back: exactly ONE line**, every turn: `ready-for-review|pushed|blocked: <sha> <≤15 words>`. Everything else belongs in the `done` / `blocked` comment. There is no `done` for you to report.

@@ -12,5 +12,5 @@ A skill loaded for a previous ticket does NOT count — re-anchor per ticket.`;
 
 /** Whether a submitted prompt references Kando work (a KEY-N ticket or "kando"). */
 export function shouldReanchor(prompt: string): boolean {
-  return /kando|[A-Z]{2,10}-[0-9]+/i.test(prompt);
+  return /kando/i.test(prompt) || /\b[A-Z]{2,10}-\d+\b/.test(prompt);
 }
