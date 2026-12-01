@@ -38,8 +38,8 @@ describe('kando-autonomous-loop async dispatch', () => {
 
   it('has a fallback for a missing notification using board state and branch commits', () => {
     expect(skill).toMatch(/ScheduleWakeup/);
-    expect(skill).toMatch(/notification (never arrives|is missing|does not arrive)/i);
-    expect(skill).toMatch(/commits on the loop branch/i);
+    expect(skill).toMatch(/notification never arrives/i);
+    expect(skill).toMatch(/commit past the sha/i);
   });
 });
 
