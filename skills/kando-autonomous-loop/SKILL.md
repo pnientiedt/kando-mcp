@@ -17,7 +17,7 @@ and the flush".
 assume `main`.** Plenty of repos ship from `master`, and some from `develop` or
 `trunk`; resolving it is step one of the branch setup below.
 
-**REQUIRED BACKGROUND:** the `kando` skill (the record-then-code gate) and the `test-driven-development` skill. Every worker follows both.
+**REQUIRED BACKGROUND:** the record-then-code gate and TDD contract live in `agents/kando-worker.md`; the worker loads only the `test-driven-development` skill.
 
 ## Coordinator loop
 
@@ -42,7 +42,7 @@ Illustrations, **not a menu** — a Buildkite or Jenkins repo gets commands you 
 
 **A probe must never return `2` when no run will ever exist.** A push filtered out by path rules or branch conditions triggers no pipeline, and a naive "no run found yet → pending" probe then polls forever. Give the probe its own grace period: once the sha is on the target branch and no run has appeared within it, return `0`.
 
-If you can compose neither, skip the wait entirely and fall back to the green-local-build gate described in the worker prompt.
+If you can compose neither, skip the wait entirely and fall back to the green-local-build gate in the worker contract (`agents/kando-worker.md`: full suite and build green).
 
 **These commands are armed once per FLUSH, not once per ticket.** Tickets are worked one
 at a time and **shipped in batches** — see "Batching and the flush". That is the whole
@@ -134,9 +134,9 @@ fetch per interruption — still far below one per worker.
 2. Enforce safety BEFORE dispatching (cumulative across all targets):
    - If `done + human-needed ≥ 25` → **flush, then stop (max-tasks)**.
    - If the last **3** results in a row were `human-needed` → **flush, then stop (circuit breaker)**.
-3. Record the ticket's **base sha** (`git rev-parse HEAD`, on the loop branch) — one line of output, and the reviewer's diff range for every round of this ticket. Then dispatch ONE worker subagent (Agent tool, **`subagent_type: kando-worker`**, **`model: sonnet`**, **`run_in_background: false`** where available — see "No silent waits") with the **worker prompt** below for the ticket `KEY-N`, substituting this board's cached `<in-progress column>` and `<last column>` into it. It works TDD-first, commits **locally (no push)**, and reports `ready-for-review` (or `blocked`).
+3. Record the ticket's **base sha** (`git rev-parse HEAD`, on the loop branch) — one line of output, and the reviewer's diff range for every round of this ticket. Then dispatch ONE worker subagent (Agent tool, **`subagent_type: kando-worker`**, **`model: sonnet`**, **`run_in_background: false`** where available — see "No silent waits") with the one-line **worker dispatch** below for the ticket `KEY-N`, substituting this board's key and cached `<in-progress column>` and `<last column>`. It works TDD-first, commits **locally (no push)**, and reports `ready-for-review` (or `blocked`).
 4. **Independent review inner loop** (max **3** rounds) — while the worker reports `ready-for-review`:
-   a. Dispatch a **fresh, independent reviewer subagent** (Agent tool, **`subagent_type: kando-reviewer`**, **`model: sonnet`**, **`run_in_background: false`** where available — see "No silent waits") with the **reviewer prompt** below, giving it the ticket **key** and the **diff range** `<base-sha>..HEAD`. **Never run `git diff` yourself, never paste a diff into the prompt, and never paste the ticket body into it either** — that pays for both twice, once in your context and once in the reviewer's, and you never read them. The reviewer runs the diff and reads the ticket itself. Every round uses the SAME base sha, so each fresh reviewer sees the complete ticket diff, not just the latest fix. It returns a BLOCKING list and an ADVISORY list.
+   a. Dispatch a **fresh, independent reviewer subagent** (Agent tool, **`subagent_type: kando-reviewer`**, **`model: sonnet`**, **`run_in_background: false`** where available — see "No silent waits") with the one-line **reviewer dispatch** below (ticket **key**, **diff range** `<base-sha>..HEAD`, round). **Never run `git diff` yourself, never paste a diff into the prompt, and never paste the ticket body into it either** — that pays for both twice, once in your context and once in the reviewer's, and you never read them. The reviewer runs the diff and reads the ticket itself. Every round uses the SAME base sha, so each fresh reviewer sees the complete ticket diff, not just the latest fix. It returns a BLOCKING list and an ADVISORY list.
    b. **No blocking findings** → SendMessage the worker: `review passed — push the branch`. Go to step 5.
    c. **Blocking findings** → SendMessage the worker the findings. It fixes, recommits, and reports `ready-for-review` again. `round++`.
    d. If `round > 3` and still blocking → SendMessage the worker: `block it: <findings>`. It tags `human-needed` + writes a Blocked note; treat the result as `blocked`.
@@ -343,33 +343,23 @@ the prompt for the guarantees the toolset would have enforced. **Agent definitio
 read at session start**, so a fresh `init` does not take effect until the session is
 restarted.
 
-## Worker prompt (one ticket; hands back to the coordinator at the review gate)
+## Worker dispatch (one ticket; hands back at the review gate)
 
-Dispatch a general-purpose subagent with this instruction (substitute the real `KEY-N`):
+The full worker contract lives in `agents/kando-worker.md` (installed as `.claude/agents/kando-worker.md`) — do not rewrite it per dispatch. The prompt is one line:
 
-> You are a Kando worker. Work ONLY ticket **KEY-N**. Follow the `kando` skill's record-then-code gate AND the `test-driven-development` skill. Steps:
-> 1. **Tag `claude` FIRST — before anything else.** `ensure_tag <board> claude`, then `update_ticket KEY-N` with `tags` = its current tag **names** plus `claude` (keep any tags the ticket already has), so the board shows it's being worked.
-> 2. `get_ticket KEY-N`. Assign the ticket to `me` (the server resolves it to the bot), move it to the `<in-progress column>` column, and post your plan with `add_comment KEY-N` opening with `plan` — **leave the body alone**, it is the human's spec. **Do NOT call `get_board`** — the coordinator has already given you every board value you need. **If the body has a `## 📋 Specification` section, that is the authoritative spec — build to it (do not re-derive intent from the title).**
-> 3. **TDD — write failing test(s) FIRST (RED).** Before any implementation, add test(s) covering the ticket's intended behavior using the repo's **existing** test suites/frameworks (match their patterns; do not invent a parallel harness). Run them and confirm they **fail for the right reason**. If a `## 📋 Specification` section exists, write these tests against its **Acceptance criteria**. *Exemption:* only if the change has genuinely no testable runtime surface (pure docs/config) — state that and why in your `plan` comment; the reviewer will verify it.
-> 4. **Implement to green (GREEN).** Minimal code to make those tests pass; then run the full suite (and build, if any) and confirm it is green.
-> 5. **Commit LOCALLY — do NOT push.** You are on the run's `kando-loop/<run-id>` branch; stay on it and never switch. `add_comment KEY-N` opening with `done`, saying what you changed and where. `git commit`. Then **report `ready-for-review`** and STOP — do not push. The coordinator will have an independent reviewer look at your diff.
-> 6. **When the coordinator sends review findings:** fix every BLOCKING one, keep the suite green, `git commit`, and report `ready-for-review` again. (Apply low-risk ADVISORY suggestions too, or note them in the Done section.)
-> 7. **When the coordinator says `review passed — push the branch`:** push the run's loop branch `kando-loop/<run-id>` — the branch you are already on. **Never push the repo's base branch (whether it is called `main`, `master` or anything else), never merge into it, and never open a PR.** Running `/kando-loop` authorizes this push; do NOT stop to ask. Then report **`pushed`** with the commit sha and STOP. The coordinator decides when your ticket's batch ships and owns every pipeline wait: **do not watch a pipeline, and do not move the ticket to the last column** — it is not Done until the batch is verified green on the base branch, and the coordinator records that itself.
-> 8. **When the coordinator says `block it`:** `ensure_tag <board> human-needed`, apply it (keep `claude`), `add_comment KEY-N` opening with `blocked`, giving the outstanding findings and what you tried, leave the ticket un-shipped, report **`blocked`**.
-> **Run long commands in the FOREGROUND — never `run_in_background`.** Test suite, build, install, e2e run: sit through it. You are a subagent, so ending your turn is *terminal*, and a background job's completion notification is delivered to the **coordinator**, not to you — park yourself waiting for one and you stop before committing, stranding the work. If a command would outlast the foreground timeout, narrow it (one suite, one spec) and say so; do not background it. The "never block in your own foreground" rule elsewhere in this skill is addressed to the coordinator and does **not** apply to you.
-> Report exactly one word each turn — `ready-for-review`, `pushed`, or `blocked` — with a one-line reason. There is no `done` for you to report: only the coordinator can mark a ticket Done, and only after its batch is green on the base branch. Never push before the coordinator says the review passed.
+> KEY-N | board KDO | in-progress "In Progress" | last "Done" | branch kando-loop/<run-id>
 
-## Reviewer prompt (independent — never the implementer)
+Later turns reach the worker by `SendMessage`: `review passed — push the branch`, `block it: <findings>`, or the findings. It hands back **exactly one line**: `ready-for-review|pushed|blocked: <sha> <≤15 words>`; detail goes in its `done` / `blocked` comment.
 
-Dispatch a FRESH general-purpose subagent (it did NOT write this code) with:
+**`general-purpose` fallback** (agent type missing): that agent has no contract, so read `agents/kando-worker.md` (or `.claude/agents/kando-worker.md`) once and pass its body as the prompt, followed by the line above. Read it only in this case.
 
-> You are an INDEPENDENT code reviewer for Kando ticket **KEY-N**. You did not write this change; do not trust any implementer narrative. You are given the ticket **key** and a **diff range**. **Read the ticket yourself first — `get_ticket KEY-N`** — its body is the human's spec and its comments hold the worker's `plan` and any earlier `review · pass N`; judge adherence against that, never against a summary written by the side you are checking. **Then run `git diff <base-sha>..HEAD` yourself** — that is the complete change under review. Review the diff directly and sort findings into two buckets and report both. (Do NOT try to invoke the `/code-review` skill — it can't be called by a subagent; apply code-review principles yourself.)
-> - **BLOCKING** (must be fixed before this ships):
->   - **correctness** — real bugs, logic errors, unhandled edge cases in the diff;
->   - **adherence** — the change does not actually do what the ticket asked, or cuts corners; OR the tests are trivial / gamed / do not exercise the change / were clearly not written test-first; OR the change claims a "no testable surface" TDD exemption but a testable surface plainly exists.
-> - **ADVISORY** (do NOT block): quality — simplification, reuse, efficiency, style.
-> Be strict on adherence and test quality — catching shallow work is the entire point of this gate. Output the BLOCKING list (empty if clean) and the ADVISORY list, each finding one line with `file:line`.
-> **Then post the same findings to the board:** `add_comment KEY-N`, opening the comment with `review · pass N`. Do this on **every** pass, including one that is clean — a ticket with no review comment must mean "not reviewed", never "reviewed and fine". You write them yourself so they cannot be softened in transit. `get_ticket` and `add_comment` are the only board tools you may use: do not move, tag, update or close anything, and never edit or delete a comment, including your own.
+## Reviewer dispatch (independent — never the implementer)
+
+The contract (BLOCKING/ADVISORY, `review · pass N` comment) lives in `agents/kando-reviewer.md`. The prompt is one line:
+
+> KEY-N | diff <base-sha>..HEAD | pass N
+
+Same fallback: for `general-purpose`, read `agents/kando-reviewer.md` and pass its body plus that line. The reviewer must be a FRESH agent, never the implementer.
 
 ## The `human-needed` bar is HIGH — solve it yourself first
 

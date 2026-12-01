@@ -104,3 +104,68 @@ describe('kando-autonomous-loop coordinator model', () => {
     expect(readme).toMatch(/model: inherit|\/model/);
   });
 });
+
+describe('kando-autonomous-loop minimal dispatch + contract in agent files', () => {
+  const worker = readFileSync(join(__dirname, '..', 'agents', 'kando-worker.md'), 'utf8');
+  const reviewer = readFileSync(join(__dirname, '..', 'agents', 'kando-reviewer.md'), 'utf8');
+
+  const templateLines = (heading: string) => {
+    const m = skill.match(new RegExp(`^## ${heading}[^\\n]*\\n([\\s\\S]*?)(?=^## )`, 'm'));
+    return (m?.[1] ?? '').split('\n').filter((l) => l.startsWith('> '));
+  };
+
+  it('worker dispatch template is minimal (<= 300 chars)', () => {
+    const lines = templateLines('Worker dispatch');
+    expect(lines.length).toBe(1);
+    expect(lines[0].length).toBeLessThanOrEqual(300);
+    expect(lines[0]).toMatch(/KEY-N/);
+    expect(lines[0]).toMatch(/in-progress/);
+  });
+
+  it('reviewer dispatch template is minimal (<= 300 chars)', () => {
+    const lines = templateLines('Reviewer dispatch');
+    expect(lines.length).toBe(1);
+    expect(lines[0].length).toBeLessThanOrEqual(300);
+    expect(lines[0]).toMatch(/<base-sha>\.\.HEAD/);
+  });
+
+  it('skill no longer spells out the full worker/reviewer contract', () => {
+    expect(skill).not.toMatch(/You are a Kando worker\. Work ONLY/);
+    expect(skill).not.toMatch(/You are an INDEPENDENT code reviewer/);
+  });
+
+  it('skill points the general-purpose fallback at the agent files', () => {
+    expect(skill).toMatch(/general-purpose[^\n]*agents\/kando-worker\.md|agents\/kando-worker\.md[^\n]*general-purpose/);
+    expect(skill).toMatch(/agents\/kando-reviewer\.md/);
+  });
+
+  it('worker agent carries the full contract', () => {
+    expect(worker).toMatch(/Tag `claude` FIRST/);
+    expect(worker).toMatch(/RED/);
+    expect(worker).toMatch(/review passed — push the branch/);
+    expect(worker).toMatch(/block it/);
+    expect(worker).toMatch(/Never push the (repo's )?base branch/i);
+    expect(worker).toMatch(/exactly (ONE|one) line/);
+    expect(worker).toMatch(/ready-for-review\|pushed\|blocked: <sha>/);
+    expect(worker).toMatch(/test-driven-development/);
+    expect(worker).toMatch(/do not load the `kando` skill|Do NOT load the `kando` skill/i);
+    expect(worker).not.toMatch(/follow the `kando` and `test-driven-development` skills/);
+    expect(worker).not.toMatch(/dispatching prompt carries the full working contract/);
+  });
+
+  it('worker agent does not list the Skill-loading of kando', () => {
+    expect(worker).not.toMatch(/Follow the `kando` skill's record-then-code gate/);
+  });
+
+  it('reviewer agent carries BLOCKING/ADVISORY and the pass comment', () => {
+    expect(reviewer).toMatch(/\*\*BLOCKING\*\*/);
+    expect(reviewer).toMatch(/\*\*ADVISORY\*\*/);
+    expect(reviewer).toMatch(/review · pass N/);
+    expect(reviewer).toMatch(/git diff <base-sha>\.\.HEAD/);
+    expect(reviewer).toMatch(/gamed|trivial/);
+  });
+
+  it('skill no longer requires workers to follow the kando skill', () => {
+    expect(skill).not.toMatch(/Every worker follows both/);
+  });
+});

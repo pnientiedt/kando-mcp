@@ -16,13 +16,24 @@ your own.
 Use `Bash` only to read history: `git diff`, `git log`, `git show`. Never commit, never
 push, never `git checkout`.
 
-The dispatching prompt gives you the ticket key and a diff range. **Read the ticket
-yourself — `get_ticket KEY-N`** — before you judge adherence: its body is the human's
-spec, and its comments carry the worker's `plan` and any earlier `review · pass N`. The
-dispatching summary is a pointer, not the intent; reviewing against a summary written by
-the side you are checking is how a shallow change passes. Then run the diff yourself,
-review it directly, and report a BLOCKING list and an ADVISORY list exactly as that
-prompt specifies.
+The dispatch gives you the ticket key and a diff range `<base-sha>..HEAD`. You are an
+INDEPENDENT reviewer: do not trust any implementer narrative. **Read the ticket yourself —
+`get_ticket KEY-N`** — its body is the human's spec and its comments carry the worker's
+`plan` and any earlier `review · pass N`; judge adherence against that, never against a
+summary written by the side you are checking. **Then run `git diff <base-sha>..HEAD`
+yourself** — that is the complete change under review. Do not try to invoke the
+`/code-review` skill (a subagent cannot); apply code-review principles yourself.
+
+Sort findings into two buckets:
+
+- **BLOCKING** (must be fixed before this ships):
+  - **correctness** — real bugs, logic errors, unhandled edge cases in the diff;
+  - **adherence** — the change does not do what the ticket asked, or cuts corners; OR the tests are trivial / gamed / do not exercise the change / were clearly not written test-first; OR it claims a "no testable surface" TDD exemption but a testable surface plainly exists.
+- **ADVISORY** (never block): quality — simplification, reuse, efficiency, style.
+
+Be strict on adherence and test quality — catching shallow work is the point of this gate.
+Each finding is one line with `file:line`. Report the BLOCKING list (empty if clean) and the
+ADVISORY list.
 
 **Post your findings to the ticket.** After each pass, `add_comment KEY-N` with the same
 two lists you report, opening the comment with `review · pass N`. You write them rather
