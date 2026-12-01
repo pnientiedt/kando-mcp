@@ -69,17 +69,22 @@ command that fails at the first checkout, mid-flush.
 
 - A **dirty working tree is a hard stop.** Refuse to start rather than sweep somebody's
   uncommitted work into a batch you are going to ship to production.
-- Bring `<base>` up to date (`git checkout <base> && git pull --ff-only`), then
-  `git checkout -b kando-loop/<run-id>`, where `<run-id>` is a `YYYYMMDD-HHMMSS`
-  timestamp.
+- Bring `<base>` up to date: `git checkout <base> && git pull --ff-only`.
+- **Prune the leftovers *before* cutting the branch.** Still on `<base>`:
+  `git branch --merged <base> --list 'kando-loop/*'` and delete every one it names,
+  locally and on `origin` — they are, by definition, already in `<base>`. Runs that died
+  mid-flight leave these behind; sweeping them at the start of the next run is what keeps
+  them from piling up. Order matters: a freshly cut branch with no commits of its own
+  counts as merged, so pruning after the checkout would list — and try to delete — the
+  branch you are standing on. Never delete the current branch or this run's own
+  `<run-id>` branch; if it shows up in the list, skip it. A `kando-loop/*` branch that is
+  **not** fully merged is somebody's unshipped work: leave it alone and say so in your
+  summary.
+- Then cut the branch: `git checkout -b kando-loop/<run-id>`, where `<run-id>` is a
+  `YYYYMMDD-HHMMSS` timestamp.
 - **One branch serves the whole run**, including a multi-target run spanning several
   boards. After each green flush it is fast-forwarded to `<base>` and reused. At the end
   of the run it is **deleted** — see "Retiring the loop branch".
-- **Then prune the leftovers.** `git branch --merged <base> --list 'kando-loop/*'` and
-  delete every one it names, locally and on `origin` — they are, by definition, already
-  in `<base>`. Runs that died mid-flight leave these behind; sweeping them at the start of
-  the next run is what keeps them from piling up. A `kando-loop/*` branch that is **not**
-  fully merged is somebody's unshipped work: leave it alone and say so in your summary.
 
 **On each board's first ticket, call `get_board` once — then never again for that
 board.** Pass **`fields: ["board"]`**: you need the column names and nothing else. The
