@@ -203,3 +203,39 @@ describe('human-needed bar is preserved', () => {
     });
   }
 });
+
+describe('cheaper review rounds (KDO-176)', () => {
+  const worker = readFileSync(join(__dirname, '..', 'agents', 'kando-worker.md'), 'utf8');
+  const reviewer = readFileSync(join(__dirname, '..', 'agents', 'kando-reviewer.md'), 'utf8');
+
+  it('worker must self-check each acceptance criterion against a test before ready-for-review', () => {
+    expect(worker).toMatch(/acceptance criteri/i);
+    expect(worker).toMatch(/each criterion|every criterion|per criterion/i);
+    expect(worker).toMatch(/not (done|finished)/i);
+  });
+
+  it('reviewer lists what does NOT block and defaults doubt to ADVISORY', () => {
+    expect(reviewer).toMatch(/does NOT block|never block|NOT blocking/);
+    for (const w of ['style', 'naming', 'alternative', 'could also be tested', 'doc wording']) {
+      expect(reviewer.toLowerCase()).toContain(w);
+    }
+    expect(reviewer).toMatch(/in doubt[^\n]*ADVISORY|doubt[^\n]*ADVISORY/i);
+  });
+
+  it('reviewer does a delta review from pass 2', () => {
+    expect(reviewer).toMatch(/pass 2/);
+    expect(reviewer).toMatch(/<prev-sha>\.\.HEAD/);
+    expect(reviewer).toMatch(/review · pass N-1/);
+    expect(reviewer).toMatch(/only (if|when) needed/i);
+    expect(reviewer).toMatch(/fresh/i);
+  });
+
+  it('skill reviewer dispatch passes the previous sha', () => {
+    expect(skill).toMatch(/prev-sha/);
+  });
+
+  it('worker and reviewer trim test output', () => {
+    expect(worker).toMatch(/2>&1 \| tail -n 40/);
+    expect(reviewer).toMatch(/2>&1 \| tail -n 40/);
+  });
+});

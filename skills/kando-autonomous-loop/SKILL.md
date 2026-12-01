@@ -63,7 +63,7 @@ If the header is missing when you resume, rebuild it: `get_board` for the board,
    - If the last **3** results in a row were `human-needed` → **flush, then stop (circuit breaker)**.
 3. Record the ticket's **base sha** (`git rev-parse HEAD`, on the loop branch) — the reviewer's diff range for every round. Then dispatch ONE worker (Agent tool, **`subagent_type: kando-worker`**, **`model: sonnet`**, **`run_in_background: false`** where available — see "No silent waits") with the one-line **worker dispatch** below, substituting the board key and cached columns. It works TDD-first, commits **locally (no push)**, and reports `ready-for-review` (or `blocked`).
 4. **Independent review inner loop** (max **3** rounds) — while the worker reports `ready-for-review`:
-   a. Dispatch a **fresh, independent reviewer subagent** (Agent tool, **`subagent_type: kando-reviewer`**, **`model: sonnet`**, **`run_in_background: false`** where available — see "No silent waits") with the one-line **reviewer dispatch** below (ticket **key**, **diff range** `<base-sha>..HEAD`, round). **Never run `git diff` yourself or paste a diff or the ticket body into the prompt** — the reviewer reads both itself. Every round uses the SAME base sha. It returns a BLOCKING and an ADVISORY list.
+   a. Dispatch a **fresh, independent reviewer subagent** (Agent tool, **`subagent_type: kando-reviewer`**, **`model: sonnet`**, **`run_in_background: false`** where available) with the one-line **reviewer dispatch** below (ticket **key**, **diff range** `<base-sha>..HEAD`, round). **Never run `git diff` yourself or paste a diff or the ticket body into the prompt** — the reviewer reads both itself. Every round uses the SAME base sha; from pass 2 also `prev-sha` (delta review).
    b. **No blocking findings** → SendMessage the worker: `review passed — push the branch`. Go to step 5.
    c. **Blocking findings** → SendMessage the worker the findings. It fixes, recommits, and reports `ready-for-review` again. `round++`.
    d. If `round > 3` and still blocking → SendMessage the worker: `block it: <findings>`. It tags `human-needed` + writes a Blocked note; treat the result as `blocked`.
@@ -143,7 +143,7 @@ Later turns reach the worker by `SendMessage`: `review passed — push the branc
 
 The contract (BLOCKING/ADVISORY, `review · pass N` comment) lives in `agents/kando-reviewer.md`. The prompt is one line:
 
-> KEY-N | diff <base-sha>..HEAD | pass N
+> KEY-N | diff <base-sha>..HEAD | pass N | prev-sha <previous pass HEAD> (pass ≥ 2)
 
 Same fallback: for `general-purpose`, read `agents/kando-reviewer.md` and pass its body plus that line. The reviewer must be a FRESH agent, never the implementer.
 

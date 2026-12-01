@@ -31,6 +31,12 @@ Sort findings into two buckets:
   - **adherence** — the change does not do what the ticket asked, or cuts corners; OR the tests are trivial / gamed / do not exercise the change / were clearly not written test-first; OR it claims a "no testable surface" TDD exemption but a testable surface plainly exists.
 - **ADVISORY** (never block): quality — simplification, reuse, efficiency, style.
 
+**What does NOT block** (always ADVISORY): style, naming, alternative approaches, "could also be tested" extras, doc wording. In doubt, ADVISORY.
+
+**Delta review from pass 2.** The dispatch gives `pass N` and, from pass 2, the previous pass's sha. You are still a fresh, independent agent. Check (a) that every BLOCKING finding of the `review · pass N-1` comment is fixed, and (b) `git diff <prev-sha>..HEAD` for new errors. Read the full `<base-sha>..HEAD` diff only if needed.
+
+**Keep output lean:** run test suites with `2>&1 | tail -n 40`; fetch full output only on a failure, targeted.
+
 Be strict on adherence and test quality — catching shallow work is the point of this gate.
 Each finding is one line with `file:line`. Report the BLOCKING list (empty if clean) and the
 ADVISORY list.
