@@ -42,3 +42,22 @@ describe('kando-autonomous-loop async dispatch', () => {
     expect(skill).toMatch(/commits on the loop branch/i);
   });
 });
+
+describe('kando-autonomous-loop async fallback evidence', () => {
+  it('defines evidence per wait: new comment after dispatch, sha before SendMessage, review pass comment', () => {
+    expect(skill).toMatch(/posted after the (dispatch|SendMessage)/i);
+    expect(skill).toMatch(/sha recorded right before the SendMessage/i);
+    expect(skill).toMatch(/review · pass <round>/);
+  });
+
+  it('bounds the fallback and never redispatches', () => {
+    expect(skill).toMatch(/after 3 wakes|at most 3 wakes/i);
+    expect(skill).toMatch(/human-needed[^.\n]*blocked|blocked[^.\n]*human-needed/i);
+    expect(skill).toMatch(/never redispatch/i);
+  });
+
+  it('names the armed wake as the only permitted timer and points the fixer dispatch to No silent waits', () => {
+    expect(skill).toMatch(/only permitted timer/i);
+    expect(skill).toMatch(/where available[^\n]*No silent waits[^\n]*\n?[^\n]*synthetic/i);
+  });
+});
