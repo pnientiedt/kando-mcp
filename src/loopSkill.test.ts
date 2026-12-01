@@ -64,3 +64,11 @@ describe('kando-autonomous-loop async fallback evidence', () => {
     expect(skill).toMatch(/where available[^\n]*No silent waits[^\n]*\n?[^\n]*synthetic/i);
   });
 });
+
+describe('kando-autonomous-loop async fallback edge cases', () => {
+  it('ignores stale wakes and uses ls-remote as push-round evidence', () => {
+    expect(skill).toMatch(/stale[^.\n]*ignore it|ignore[^.\n]*stale/i);
+    expect(skill).toMatch(/git ls-remote origin kando-loop\/<run-id>/);
+    expect(skill).toMatch(/review passed — push the branch[^\n]*(no new `done`|ls-remote)/);
+  });
+});
