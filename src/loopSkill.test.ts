@@ -79,3 +79,28 @@ describe('kando-autonomous-loop dirty tree message', () => {
     expect(skill).toMatch(/chore: kando-mcp installieren|commit them/i);
   });
 });
+
+describe('kando-autonomous-loop coordinator model', () => {
+  const command = readFileSync(join(__dirname, '..', 'commands', 'kando-loop.md'), 'utf8');
+  const readme = readFileSync(join(__dirname, '..', 'README.md'), 'utf8');
+
+  it('command frontmatter pins the coordinator to sonnet', () => {
+    const fm = command.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
+    expect(fm).toMatch(/^model: sonnet$/m);
+  });
+
+  it('skill no longer exempts the coordinator from model tiering', () => {
+    expect(skill).not.toMatch(/do not override your own model/i);
+    expect(skill).not.toMatch(/You are the exception/);
+    expect(skill).toMatch(/coordinator[^.\n]*sonnet/i);
+  });
+
+  it('skill still forbids a haiku reviewer', () => {
+    expect(skill).toMatch(/Never drop the reviewer to `haiku`/);
+  });
+
+  it('README names the coordinator model and how to override it', () => {
+    expect(readme).toMatch(/coordinator[^\n]*sonnet/i);
+    expect(readme).toMatch(/model: inherit|\/model/);
+  });
+});

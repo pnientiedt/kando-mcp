@@ -305,10 +305,12 @@ against criteria that are already written down: the worker implements TDD agains
 ticket's `## 📋 Specification`, the reviewer judges a diff against stated intent. A run
 can boot 50–100 of these agents, so their tier dominates its cost.
 
-**You are the exception — do not override your own model.** The coordinator keeps the
-session model, because it holds the judgment seats: interpreting a waiter exit code,
-tripping the circuit breaker, deciding `block it`. Those are where a wrong call is
-expensive and rare enough not to matter to cost.
+**The coordinator runs on Sonnet too.** `/kando-loop` sets `model: sonnet` in its command
+frontmatter, so the whole run is Sonnet. Its work is mostly routine bookkeeping: evaluating
+a reviewer verdict, verifying a worker report with `get_ticket`, keeping counters, comparing
+story ids, and handling waiter exit codes from a fixed table. The coordinator accounted for
+about 70 % of a run's cost on the session model. To run it on a stronger model, change
+`model:` in `.claude/commands/kando-loop.md` (or set `model: inherit` to use the session model).
 
 **Never drop the reviewer to `haiku`.** Its hardest task is judging whether tests are
 trivial, gamed, or clearly not written test-first — the exact discrimination the review
