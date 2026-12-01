@@ -193,3 +193,13 @@ describe('kando-autonomous-loop minimal dispatch + contract in agent files', () 
     expect(skill).not.toMatch(/Every worker follows both/);
   });
 });
+
+describe('human-needed bar is preserved', () => {
+  const worker = readFileSync(join(__dirname, '..', 'agents', 'kando-worker.md'), 'utf8');
+  for (const [name, text] of [['skill', skill], ['worker agent', worker]] as const) {
+    it(`${name} requires a real attempt before blocked`, () => {
+      expect(text).toMatch(/MUST have read the code, tried alternative approaches, used systematic debugging/);
+      expect(text).toMatch(/real attempt to reach green/);
+    });
+  }
+});

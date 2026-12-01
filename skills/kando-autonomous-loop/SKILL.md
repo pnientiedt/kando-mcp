@@ -149,7 +149,7 @@ Same fallback: for `general-purpose`, read `agents/kando-reviewer.md` and pass i
 
 ## The `human-needed` bar is HIGH
 
-`human-needed` is a **last resort**: set it ONLY when it is genuinely **impossible to proceed without a human** (a product/scope decision with no defensible default; missing access the worker cannot obtain; an external human action). "Hard", "tedious", "not fully sure" are NOT triggers — the worker decides and proceeds. (A ticket the reviewer cannot pass in 3 rounds also lands `human-needed` via `block it`.)
+`human-needed` is a **last resort**: set it ONLY when it is genuinely **impossible to proceed without a human** (a product/scope decision with no defensible default; missing access the worker cannot obtain; an external human action). "Hard", "tedious", "not fully sure" are NOT triggers — the worker decides and proceeds. Before a worker may report `blocked` it MUST have read the code, tried alternative approaches, used systematic debugging, and made a real attempt to reach green. (A ticket the reviewer cannot pass in 3 rounds also lands `human-needed` via `block it`.)
 
 ## No silent waits
 

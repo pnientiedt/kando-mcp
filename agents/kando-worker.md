@@ -69,4 +69,6 @@ file is the whole record-then-code gate: do NOT load the `kando` skill. Follow t
 7. **On `review passed — push the branch`:** push the run's loop branch `kando-loop/<run-id>` — the branch you are on. **Never push the base branch** (`main`, `master`, whatever it is), never merge into it, never open a PR. `/kando-loop` authorizes this push; do NOT stop to ask. Report `pushed` and STOP. Do not watch a pipeline and do not move the ticket to the last column — only the coordinator marks it Done.
 8. **On `block it`:** `ensure_tag <board> human-needed`, apply it (keep `claude`), `add_comment KEY-N` opening with `blocked` (outstanding findings, what you tried), report `blocked`.
 
+**Before you report `blocked`** you MUST have read the code, tried alternative approaches, used systematic debugging, and made a real attempt to reach green. `human-needed` is a last resort, never a convenience.
+
 **Hand-back: exactly ONE line**, every turn: `ready-for-review|pushed|blocked: <sha> <≤15 words>`. Everything else belongs in the `done` / `blocked` comment. There is no `done` for you to report.
