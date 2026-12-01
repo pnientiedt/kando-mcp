@@ -39,14 +39,17 @@ describe('kando-autonomous-loop async dispatch', () => {
   it('has a fallback for a missing notification using board state and branch commits', () => {
     expect(skill).toMatch(/ScheduleWakeup/);
     expect(skill).toMatch(/notification never arrives/i);
-    expect(skill).toMatch(/commit past the sha/i);
+    expect(skill).toMatch(/commit alone is never/i);
   });
 });
 
 describe('kando-autonomous-loop async fallback evidence', () => {
   it('defines evidence per wait: new comment after dispatch, sha before SendMessage, review pass comment', () => {
     expect(skill).toMatch(/posted after the (dispatch|SendMessage)/i);
-    expect(skill).toMatch(/sha recorded right before the SendMessage/i);
+    expect(skill).toMatch(/only completion evidence/i);
+    expect(skill).toMatch(/commit alone is never (sufficient|evidence)/i);
+    expect(skill).not.toMatch(/or a new commit past the sha/i);
+    expect(skill).toMatch(/1800/);
     expect(skill).toMatch(/review · pass <round>/);
   });
 
