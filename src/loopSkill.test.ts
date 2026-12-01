@@ -7,6 +7,30 @@ const skill = readFileSync(
   'utf8',
 );
 
+const skillDir = join(__dirname, '..', 'skills', 'kando-autonomous-loop');
+const ref = (name: string) => readFileSync(join(skillDir, name), 'utf8');
+const asyncFallback = ref('async-fallback.md');
+const redFlush = ref('red-flush.md');
+
+describe('kando-autonomous-loop slimmed skill + reference files', () => {
+  const refs = ['red-flush.md', 'async-fallback.md', 'verify-commands.md', 'retire-branch.md'];
+
+  it('SKILL.md is at most 18 KB', () => {
+    expect(Buffer.byteLength(skill, 'utf8')).toBeLessThanOrEqual(18 * 1024);
+  });
+
+  it.each(refs)('%s exists and SKILL.md says when to read it', (f) => {
+    expect(ref(f).length).toBeGreaterThan(200);
+    expect(skill).toMatch(new RegExp(`[Rr]ead \`${f.replace('.', '\\.')}\``));
+  });
+
+  it('references live under skills/ (shipped via package files) and init copies the tree', () => {
+    const pkg = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf8'));
+    expect(pkg.files).toContain('skills');
+    expect(readFileSync(join(__dirname, 'init.ts'), 'utf8')).toMatch(/for \(const dir of \['skills'/);
+  });
+});
+
 describe('kando-autonomous-loop branch pruning', () => {
   it('prunes leftovers before cutting the new loop branch', () => {
     const prune = skill.indexOf("git branch --merged <base> --list 'kando-loop/*'");
@@ -37,39 +61,39 @@ describe('kando-autonomous-loop async dispatch', () => {
   });
 
   it('has a fallback for a missing notification using board state and branch commits', () => {
-    expect(skill).toMatch(/ScheduleWakeup/);
-    expect(skill).toMatch(/notification never arrives/i);
-    expect(skill).toMatch(/commit alone is never/i);
+    expect(asyncFallback).toMatch(/ScheduleWakeup/);
+    expect(asyncFallback).toMatch(/notification never arrives/i);
+    expect(asyncFallback).toMatch(/commit alone is never/i);
   });
 });
 
 describe('kando-autonomous-loop async fallback evidence', () => {
   it('defines evidence per wait: new comment after dispatch, sha before SendMessage, review pass comment', () => {
-    expect(skill).toMatch(/posted after the (dispatch|SendMessage)/i);
-    expect(skill).toMatch(/only completion evidence/i);
-    expect(skill).toMatch(/commit alone is never (sufficient|evidence)/i);
-    expect(skill).not.toMatch(/or a new commit past the sha/i);
-    expect(skill).toMatch(/1800/);
-    expect(skill).toMatch(/review · pass <round>/);
+    expect(asyncFallback).toMatch(/posted after the (dispatch|SendMessage)/i);
+    expect(asyncFallback).toMatch(/only completion evidence/i);
+    expect(asyncFallback).toMatch(/commit alone is never (sufficient|evidence)/i);
+    expect(asyncFallback).not.toMatch(/or a new commit past the sha/i);
+    expect(asyncFallback).toMatch(/1800/);
+    expect(asyncFallback).toMatch(/review · pass <round>/);
   });
 
   it('bounds the fallback and never redispatches', () => {
-    expect(skill).toMatch(/after 3 wakes|at most 3 wakes/i);
-    expect(skill).toMatch(/human-needed[^.\n]*blocked|blocked[^.\n]*human-needed/i);
-    expect(skill).toMatch(/never redispatch/i);
+    expect(asyncFallback).toMatch(/after 3 wakes|at most 3 wakes/i);
+    expect(asyncFallback).toMatch(/human-needed[^.\n]*blocked|blocked[^.\n]*human-needed/i);
+    expect(asyncFallback).toMatch(/never redispatch/i);
   });
 
   it('names the armed wake as the only permitted timer and points the fixer dispatch to No silent waits', () => {
-    expect(skill).toMatch(/only permitted timer/i);
-    expect(skill).toMatch(/where available[^\n]*No silent waits[^\n]*\n?[^\n]*synthetic/i);
+    expect(asyncFallback).toMatch(/only permitted timer/i);
+    expect(redFlush).toMatch(/where available[^\n]*No silent waits[^\n]*\n?[^\n]*synthetic/i);
   });
 });
 
 describe('kando-autonomous-loop async fallback edge cases', () => {
   it('ignores stale wakes and uses ls-remote as push-round evidence', () => {
-    expect(skill).toMatch(/stale[^.\n]*ignore it|ignore[^.\n]*stale/i);
-    expect(skill).toMatch(/git ls-remote origin kando-loop\/<run-id>/);
-    expect(skill).toMatch(/review passed — push the branch[^\n]*(no new `done`|ls-remote)/);
+    expect(asyncFallback).toMatch(/stale[^.\n]*ignore it|ignore[^.\n]*stale/i);
+    expect(asyncFallback).toMatch(/git ls-remote origin kando-loop\/<run-id>/);
+    expect(asyncFallback).toMatch(/review passed — push the branch[^\n]*(no new `done`|ls-remote)/);
   });
 });
 
