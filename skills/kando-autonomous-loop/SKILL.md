@@ -68,7 +68,11 @@ command that fails at the first checkout, mid-flush.
 `<base>`.
 
 - A **dirty working tree is a hard stop.** Refuse to start rather than sweep somebody's
-  uncommitted work into a batch you are going to ship to production.
+  uncommitted work into a batch you are going to ship to production. When the only dirt
+  is the files `kando-mcp init` installs (`.claude/agents`, `commands`, `hooks`, `skills`,
+  `.claude/kando.json`, `.mcp.json`, `.gitignore`, `CLAUDE.md`), say exactly that in the
+  stop message and tell the user to commit them (e.g. `chore: kando-mcp installieren`)
+  and re-run — still stop, never commit them yourself.
 - Bring `<base>` up to date: `git checkout <base> && git pull --ff-only`.
 - **Prune the leftovers *before* cutting the branch.** Still on `<base>`:
   `git branch --merged <base> --list 'kando-loop/*'` and delete every one it names,

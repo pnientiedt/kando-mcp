@@ -72,3 +72,10 @@ describe('kando-autonomous-loop async fallback edge cases', () => {
     expect(skill).toMatch(/review passed — push the branch[^\n]*(no new `done`|ls-remote)/);
   });
 });
+
+describe('kando-autonomous-loop dirty tree message', () => {
+  it('names installer files as the cause when they are the only dirt', () => {
+    expect(skill).toMatch(/only dirt[^.]*kando-mcp init|kando-mcp init[^.]*only dirt/i);
+    expect(skill).toMatch(/chore: kando-mcp installieren|commit them/i);
+  });
+});
