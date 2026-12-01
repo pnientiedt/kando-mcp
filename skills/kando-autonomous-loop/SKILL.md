@@ -68,18 +68,27 @@ command that fails at the first checkout, mid-flush.
 `<base>`.
 
 - A **dirty working tree is a hard stop.** Refuse to start rather than sweep somebody's
-  uncommitted work into a batch you are going to ship to production.
-- Bring `<base>` up to date (`git checkout <base> && git pull --ff-only`), then
-  `git checkout -b kando-loop/<run-id>`, where `<run-id>` is a `YYYYMMDD-HHMMSS`
-  timestamp.
+  uncommitted work into a batch you are going to ship to production. When the only dirt
+  is the files `kando-mcp init` installs (`.claude/agents`, `commands`, `hooks`, `skills`,
+  `.claude/kando.json`, `.mcp.json`, `.gitignore`, `CLAUDE.md`), say exactly that in the
+  stop message and tell the user to commit them (e.g. `chore: kando-mcp installieren`)
+  and re-run — still stop, never commit them yourself.
+- Bring `<base>` up to date: `git checkout <base> && git pull --ff-only`.
+- **Prune the leftovers *before* cutting the branch.** Still on `<base>`:
+  `git branch --merged <base> --list 'kando-loop/*'` and delete every one it names,
+  locally and on `origin` — they are, by definition, already in `<base>`. Runs that died
+  mid-flight leave these behind; sweeping them at the start of the next run is what keeps
+  them from piling up. Order matters: a freshly cut branch with no commits of its own
+  counts as merged, so pruning after the checkout would list — and try to delete — the
+  branch you are standing on. Never delete the current branch or this run's own
+  `<run-id>` branch; if it shows up in the list, skip it. A `kando-loop/*` branch that is
+  **not** fully merged is somebody's unshipped work: leave it alone and say so in your
+  summary.
+- Then cut the branch: `git checkout -b kando-loop/<run-id>`, where `<run-id>` is a
+  `YYYYMMDD-HHMMSS` timestamp.
 - **One branch serves the whole run**, including a multi-target run spanning several
   boards. After each green flush it is fast-forwarded to `<base>` and reused. At the end
   of the run it is **deleted** — see "Retiring the loop branch".
-- **Then prune the leftovers.** `git branch --merged <base> --list 'kando-loop/*'` and
-  delete every one it names, locally and on `origin` — they are, by definition, already
-  in `<base>`. Runs that died mid-flight leave these behind; sweeping them at the start of
-  the next run is what keeps them from piling up. A `kando-loop/*` branch that is **not**
-  fully merged is somebody's unshipped work: leave it alone and say so in your summary.
 
 **On each board's first ticket, call `get_board` once — then never again for that
 board.** Pass **`fields: ["board"]`**: you need the column names and nothing else. The
@@ -125,9 +134,9 @@ fetch per interruption — still far below one per worker.
 2. Enforce safety BEFORE dispatching (cumulative across all targets):
    - If `done + human-needed ≥ 25` → **flush, then stop (max-tasks)**.
    - If the last **3** results in a row were `human-needed` → **flush, then stop (circuit breaker)**.
-3. Record the ticket's **base sha** (`git rev-parse HEAD`, on the loop branch) — one line of output, and the reviewer's diff range for every round of this ticket. Then dispatch ONE worker subagent (Agent tool, **`subagent_type: kando-worker`**, **`model: sonnet`**, **`run_in_background: false`**) with the **worker prompt** below for the ticket `KEY-N`, substituting this board's cached `<in-progress column>` and `<last column>` into it. It works TDD-first, commits **locally (no push)**, and reports `ready-for-review` (or `blocked`).
+3. Record the ticket's **base sha** (`git rev-parse HEAD`, on the loop branch) — one line of output, and the reviewer's diff range for every round of this ticket. Then dispatch ONE worker subagent (Agent tool, **`subagent_type: kando-worker`**, **`model: sonnet`**, **`run_in_background: false`** where available — see "No silent waits") with the **worker prompt** below for the ticket `KEY-N`, substituting this board's cached `<in-progress column>` and `<last column>` into it. It works TDD-first, commits **locally (no push)**, and reports `ready-for-review` (or `blocked`).
 4. **Independent review inner loop** (max **3** rounds) — while the worker reports `ready-for-review`:
-   a. Dispatch a **fresh, independent reviewer subagent** (Agent tool, **`subagent_type: kando-reviewer`**, **`model: sonnet`**, **`run_in_background: false`**) with the **reviewer prompt** below, giving it the ticket **key** and the **diff range** `<base-sha>..HEAD`. **Never run `git diff` yourself, never paste a diff into the prompt, and never paste the ticket body into it either** — that pays for both twice, once in your context and once in the reviewer's, and you never read them. The reviewer runs the diff and reads the ticket itself. Every round uses the SAME base sha, so each fresh reviewer sees the complete ticket diff, not just the latest fix. It returns a BLOCKING list and an ADVISORY list.
+   a. Dispatch a **fresh, independent reviewer subagent** (Agent tool, **`subagent_type: kando-reviewer`**, **`model: sonnet`**, **`run_in_background: false`** where available — see "No silent waits") with the **reviewer prompt** below, giving it the ticket **key** and the **diff range** `<base-sha>..HEAD`. **Never run `git diff` yourself, never paste a diff into the prompt, and never paste the ticket body into it either** — that pays for both twice, once in your context and once in the reviewer's, and you never read them. The reviewer runs the diff and reads the ticket itself. Every round uses the SAME base sha, so each fresh reviewer sees the complete ticket diff, not just the latest fix. It returns a BLOCKING list and an ADVISORY list.
    b. **No blocking findings** → SendMessage the worker: `review passed — push the branch`. Go to step 5.
    c. **Blocking findings** → SendMessage the worker the findings. It fixes, recommits, and reports `ready-for-review` again. `round++`.
    d. If `round > 3` and still blocking → SendMessage the worker: `block it: <findings>`. It tags `human-needed` + writes a Blocked note; treat the result as `blocked`.
@@ -229,7 +238,7 @@ in a status line. Then fix forward, twice at most:
 
 1. **`git checkout kando-loop/<run-id>` first.** The merge left your working tree on
    `<base>`, and the fixer must not work there. Then dispatch a **`kando-worker`**
-   (`subagent_type: kando-worker`, `model: sonnet`, `run_in_background: false`) on a
+   (`subagent_type: kando-worker`, `model: sonnet`, `run_in_background: false` where available — see "No silent waits") on a
    **synthetic brief** — create **no** board ticket. Give it: the failing run's output
    and URL, the merge sha, the batch's ticket keys, and the diff range to read. Tell it
    it is on the loop branch, which already holds the whole batch (`<base>` differs only by
@@ -377,7 +386,13 @@ Dispatch a FRESH general-purpose subagent (it did NOT write this code) with:
 
 **No wait in this loop may depend on a single notification that might not arrive.** That is the failure mode this design exists to remove.
 
-- Short waits — worker dispatch, reviewer dispatch, review round-trips — are **synchronous** (`run_in_background: false`). The coordinator is strictly sequential and needs each result before continuing, so backgrounding them buys nothing and makes a lost notification fatal.
+- Short waits — worker dispatch, reviewer dispatch, review round-trips — are **synchronous** where the Agent tool offers it (`run_in_background: false`, where available). The coordinator is strictly sequential and needs each result before continuing. Some Claude Code versions have no such parameter: subagents (and `SendMessage` rounds) always run in the background and you only get a notification when they finish. Handle both:
+  - **If dispatch is asynchronous** (no `run_in_background` parameter, or the call returns before the subagent is done): write the run header (base, branch, batch list, base sha, review round) **before you end your turn**, so you have it on re-entry. Then **end your turn explicitly** and wait for the notification — do not poll, sleep, or start other work. This applies to worker dispatch, reviewer dispatch and every `SendMessage` round.
+  - **Fallback if the notification never arrives:** before ending the turn, arm one `ScheduleWakeup` of 1800 seconds — that armed wake is the **only permitted timer**; do not poll or sleep. Record the wake count (start 0) in the run header. On wake, look for evidence **specific to the wait you are in**:
+    - **Worker round** (first dispatch or a `SendMessage` fix round): the **only completion evidence** is a NEW `done` or `blocked` comment on the ticket posted after the dispatch/SendMessage. An earlier round's `done` comment is stale and does not count. A commit alone is never sufficient — it only proves the worker started or is mid-fix; keep waiting.
+    - **`review passed — push the branch` round**: it posts no new `done` comment. Its completion evidence is `git ls-remote origin kando-loop/<run-id>` returning the same sha as local `HEAD`.
+    - **Reviewer dispatch**: a new `review · pass <round>` comment for the current round.
+    - Evidence found: proceed as if notified. None: increment the wake count and re-arm. **After 3 wakes** with no evidence, stop waiting: tag the ticket `human-needed` and treat it as `blocked`. A wake that fires after the subagent's notification already arrived and you proceeded is stale: ignore it (or cancel it). The fallback **never redispatches** a worker or reviewer — a live subagent may still be running.
 - The one genuinely long wait — **verification after a flush** — is a **heartbeat stream** via `Monitor`, never a blocking call *of yours*. **Never run a pipeline watch (`gh run watch` or any equivalent) in your own foreground:** it blocks with no heartbeat, and a foreground command is capped at 10 minutes anyway — that combination is the original hang this design removed. A blocking watch is fine *inside* the waiter, where it is raced against the poll and the waiter is the thing emitting heartbeats. The rule is about who blocks, not about blocking.
 - A wait that produces no output is indistinguishable from a wait that died. If you are waiting, something must be emitting.
 - **A permission prompt is a silent wait too.** `kando-mcp init` pre-grants the board tools this loop calls, so an unattended run never blocks on one. If a dispatch reports a missing permission, the repo was installed by an older `init` — re-run it rather than sitting there. The destructive tools are deliberately *not* pre-granted, and the `kando-worker` agent withholds them independently.

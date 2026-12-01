@@ -475,6 +475,34 @@ describe('init report + scenarios', () => {
   });
 });
 
+describe('formatInitReport commit hint', () => {
+  const rep = (over: Partial<InitReport>): InitReport => ({
+    previous: { kind: 'fresh' },
+    current: '1.2.3',
+    target: '/abs/t',
+    changes: [{ path: 'a', status: 'added' }],
+    inGitRepo: true,
+    ...over,
+  });
+  it('tells the user to commit before /kando-loop and to check origin', () => {
+    const out = formatInitReport(rep({}), { verbose: false });
+    expect(out).toContain('Commit these files before running /kando-loop');
+    expect(out).toContain('git push -u origin <base>');
+    expect(out).toContain('git remote set-head origin -a');
+  });
+  it('no hint when nothing changed or outside git', () => {
+    expect(formatInitReport(rep({ changes: [{ path: 'a', status: 'unchanged' }] }), { verbose: false })).not.toContain('/kando-loop');
+    expect(formatInitReport(rep({ inGitRepo: false }), { verbose: false })).not.toContain('/kando-loop');
+  });
+  it('init reports inGitRepo', () => {
+    const d = tmp('sc-git');
+    expect(init(d).inGitRepo).toBe(false);
+    const g = tmp('sc-git2');
+    mkdirSync(join(g, '.git'));
+    expect(init(g).inGitRepo).toBe(true);
+  });
+});
+
 describe('formatInitReport', () => {
   const base = (over: Partial<InitReport>): InitReport => ({
     previous: { kind: 'fresh' },

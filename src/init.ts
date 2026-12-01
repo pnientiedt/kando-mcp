@@ -105,6 +105,8 @@ export type InitReport = {
   current: string;
   target: string;
   changes: InitChange[];
+  /** True when the target sits inside a git work tree (drives the commit hint). */
+  inGitRepo?: boolean;
 };
 
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
@@ -200,6 +202,12 @@ export function formatInitReport(report: InitReport, opts: { verbose?: boolean }
   if (changes.some((c) => c.status !== 'unchanged')) {
     lines.push('✓ Restart Claude Code to pick up the changes.');
     if (previous.kind === 'fresh') lines.push('Then run `kando-mcp login` if you have not.');
+    if (report.inGitRepo) {
+      lines.push(
+        'Commit these files before running /kando-loop — it refuses to start on a dirty working tree.',
+        '/kando-loop also needs an `origin` with a base branch. If it is missing: `git push -u origin <base>`, then `git remote set-head origin -a`.',
+      );
+    }
   } else lines.push('✓ Already up to date — nothing changed.');
   return lines.join('\n');
 }
@@ -388,7 +396,7 @@ export function init(targetDir: string, opts: { force?: boolean } = {}): InitRep
   // 7) version marker — last, so a half-failed init is not recorded as installed
   track(join(target, '.claude', 'kando.json'), JSON.stringify({ version: current }, null, 2) + '\n');
 
-  return { previous, current, target, changes };
+  return { previous, current, target, changes, inGitRepo: gitWorkTreeRoot(target) !== null };
 }
 
 /**
