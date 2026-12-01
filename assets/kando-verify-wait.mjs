@@ -11,7 +11,7 @@ import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 export const DEFAULT_INTERVALS_MS = [30_000, 60_000, 300_000];
-export const HEARTBEAT_INTERVAL_MS = 300_000;
+export const HEARTBEAT_INTERVAL_MS = 900_000;
 export const DEFAULT_PROBE_TIMEOUT_MS = 60_000;
 
 /** Waiter process exit codes. A malformed probe is never folded into green. */

@@ -8,6 +8,12 @@ import { fileURLToPath } from 'node:url';
 const assetUrl = new URL('../assets/kando-verify-wait.mjs', import.meta.url).href;
 const w: any = await import(/* @vite-ignore */ assetUrl);
 
+describe('heartbeat default', () => {
+  it('is 15 minutes', () => {
+    expect(w.HEARTBEAT_INTERVAL_MS).toBe(900_000);
+  });
+});
+
 describe('runWatch', () => {
   // A watch BLOCKS for as long as the work takes — that is its whole job. It
   // must not carry runProbe's short per-invocation timeout. Getting this wrong
@@ -89,13 +95,13 @@ describe('shouldHeartbeat', () => {
     expect(w.shouldHeartbeat('pending', 'green', 0)).toBe(true);
   });
 
-  it('fires on the 5-minute tick when the status has not changed', () => {
-    expect(w.shouldHeartbeat('pending', 'pending', 300_000)).toBe(true);
-    expect(w.shouldHeartbeat('pending', 'pending', 400_000)).toBe(true);
+  it('fires on the 15-minute tick when the status has not changed', () => {
+    expect(w.shouldHeartbeat('pending', 'pending', 900_000)).toBe(true);
+    expect(w.shouldHeartbeat('pending', 'pending', 1_000_000)).toBe(true);
   });
 
   it('stays quiet between ticks', () => {
-    expect(w.shouldHeartbeat('pending', 'pending', 299_999)).toBe(false);
+    expect(w.shouldHeartbeat('pending', 'pending', 899_999)).toBe(false);
     expect(w.shouldHeartbeat('pending', 'pending', 0)).toBe(false);
   });
 });
