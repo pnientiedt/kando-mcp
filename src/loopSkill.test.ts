@@ -2,13 +2,14 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const skill = readFileSync(
-  join(__dirname, '..', 'skills', 'kando-autonomous-loop', 'SKILL.md'),
-  'utf8',
-);
+// Windows checkouts may use CRLF; normalize so size caps and anchored regexes behave the same everywhere.
+const read = (path: string) => readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
+
+const skill = read(
+  join(__dirname, '..', 'skills', 'kando-autonomous-loop', 'SKILL.md'));
 
 const skillDir = join(__dirname, '..', 'skills', 'kando-autonomous-loop');
-const ref = (name: string) => readFileSync(join(skillDir, name), 'utf8');
+const ref = (name: string) => read(join(skillDir, name));
 const asyncFallback = ref('async-fallback.md');
 const redFlush = ref('red-flush.md');
 
@@ -25,9 +26,9 @@ describe('kando-autonomous-loop slimmed skill + reference files', () => {
   });
 
   it('references live under skills/ (shipped via package files) and init copies the tree', () => {
-    const pkg = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf8'));
+    const pkg = JSON.parse(read(join(__dirname, '..', 'package.json')));
     expect(pkg.files).toContain('skills');
-    expect(readFileSync(join(__dirname, 'init.ts'), 'utf8')).toMatch(/for \(const dir of \['skills'/);
+    expect(read(join(__dirname, 'init.ts'))).toMatch(/for \(const dir of \['skills'/);
   });
 });
 
@@ -105,8 +106,8 @@ describe('kando-autonomous-loop dirty tree message', () => {
 });
 
 describe('kando-autonomous-loop coordinator model', () => {
-  const command = readFileSync(join(__dirname, '..', 'commands', 'kando-loop.md'), 'utf8');
-  const readme = readFileSync(join(__dirname, '..', 'README.md'), 'utf8');
+  const command = read(join(__dirname, '..', 'commands', 'kando-loop.md'));
+  const readme = read(join(__dirname, '..', 'README.md'));
 
   it('command frontmatter pins the coordinator to sonnet', () => {
     const fm = command.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
@@ -130,8 +131,8 @@ describe('kando-autonomous-loop coordinator model', () => {
 });
 
 describe('kando-autonomous-loop minimal dispatch + contract in agent files', () => {
-  const worker = readFileSync(join(__dirname, '..', 'agents', 'kando-worker.md'), 'utf8');
-  const reviewer = readFileSync(join(__dirname, '..', 'agents', 'kando-reviewer.md'), 'utf8');
+  const worker = read(join(__dirname, '..', 'agents', 'kando-worker.md'));
+  const reviewer = read(join(__dirname, '..', 'agents', 'kando-reviewer.md'));
 
   const templateLines = (heading: string) => {
     const m = skill.match(new RegExp(`^## ${heading}[^\\n]*\\n([\\s\\S]*?)(?=^## )`, 'm'));
@@ -195,7 +196,7 @@ describe('kando-autonomous-loop minimal dispatch + contract in agent files', () 
 });
 
 describe('human-needed bar is preserved', () => {
-  const worker = readFileSync(join(__dirname, '..', 'agents', 'kando-worker.md'), 'utf8');
+  const worker = read(join(__dirname, '..', 'agents', 'kando-worker.md'));
   for (const [name, text] of [['skill', skill], ['worker agent', worker]] as const) {
     it(`${name} requires a real attempt before blocked`, () => {
       expect(text).toMatch(/MUST have read the code, tried alternative approaches, used systematic debugging/);
@@ -205,8 +206,8 @@ describe('human-needed bar is preserved', () => {
 });
 
 describe('cheaper review rounds (KDO-176)', () => {
-  const worker = readFileSync(join(__dirname, '..', 'agents', 'kando-worker.md'), 'utf8');
-  const reviewer = readFileSync(join(__dirname, '..', 'agents', 'kando-reviewer.md'), 'utf8');
+  const worker = read(join(__dirname, '..', 'agents', 'kando-worker.md'));
+  const reviewer = read(join(__dirname, '..', 'agents', 'kando-reviewer.md'));
 
   it('worker must self-check each acceptance criterion against a test before ready-for-review', () => {
     expect(worker).toMatch(/acceptance criteri/i);
