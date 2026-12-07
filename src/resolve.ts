@@ -100,7 +100,10 @@ export function resolveBlockedBy(bc: any, values: string[], selfTicket?: string)
     const byId = items.find((i) => i.id === raw);
     if (byId) return byId.id;
     // A stored cross-board reference `<boardId>:<itemId>`, echoed back verbatim.
-    if (/^[^:\s]+:[^:\s]+$/.test(raw)) return raw;
+    if (/^[^:\s]+:[^:\s]+$/.test(raw)) {
+      if (/^[A-Za-z]{1,10}:\d+$/.test(raw)) throw bad(`"${raw}" is not a ticket id — did you mean ${raw.replace(':', '-').toUpperCase()}?`);
+      return raw;
+    }
     const m = raw.match(/^([A-Za-z]{1,10})-(\d+)$/);
     if (!m) throw bad(`"${raw}" is not a ticket id (expected KEY-N, e.g. KDO-7).`);
     // Another board's ticket (KDO-179): the server resolves the KEY-N and checks

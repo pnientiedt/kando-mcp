@@ -325,3 +325,24 @@ describe('loop_preview (KDO-180)', () => {
   });
 });
 
+
+describe('ensure_tag colours follow the configured role names (KDO-180 review)', () => {
+  const renamed = { refined: 'ready', claude: 'bot', humanNeeded: 'stuck', pendingShip: 'parked' };
+  it('keys the role colours by the configured name', () => {
+    expect(pickTagColors('ready', renamed)).toEqual({ colorBg: '#E3F6EA', colorText: '#1F845A' });
+    expect(pickTagColors('Bot', renamed)).toEqual({ colorBg: '#FFF1E0', colorText: '#B76E00' });
+    expect(pickTagColors('stuck', renamed)).toEqual({ colorBg: '#FCE7F3', colorText: '#BE185D' });
+    expect(pickTagColors('refined', renamed)).toEqual({ colorBg: '#EEF0F2', colorText: '#5C6B7A' });
+  });
+  it('ensure_tag creates a renamed role tag with its role colour', async () => {
+    const gql = vi.fn(async (q: string) => {
+      if (q.includes('myBoards')) return { myBoards: [{ id: 'b1', key: 'TSK' }] };
+      if (q.includes('getBoard')) return { getBoard: { tags: [] } };
+      return { createTag: { tag: { id: 't', name: 'ready' } } };
+    });
+    const { host, tools } = capture();
+    registerLoopTools(host, gql as never, renamed);
+    await tools.ensure_tag({ board: 'TSK', name: 'ready' });
+    expect(gql).toHaveBeenCalledWith(expect.stringContaining('createTag'), expect.objectContaining({ colorBg: '#E3F6EA' }));
+  });
+});

@@ -4,14 +4,22 @@ import { type Gql, type ToolHost, toolText, resolveBoardId } from './read.js';
 import { GET_BOARD, CREATE_TAG, NEXT_TASK, LOOP_PREVIEW } from '../operations.js';
 import { DEFAULT_TAGS, excludeTags, unblockingTags, type TagNames } from '../tags.js';
 
-const KNOWN_TAG_COLORS: Record<string, { colorBg: string; colorText: string }> = {
+const ROLE_COLORS: Partial<Record<keyof TagNames, { colorBg: string; colorText: string }>> = {
   claude: { colorBg: '#FFF1E0', colorText: '#B76E00' }, // orange
-  'human-needed': { colorBg: '#FCE7F3', colorText: '#BE185D' }, // pink
+  humanNeeded: { colorBg: '#FCE7F3', colorText: '#BE185D' }, // pink
   refined: { colorBg: '#E3F6EA', colorText: '#1F845A' }, // green
 };
 
-export function pickTagColors(name: string): { colorBg: string; colorText: string } {
-  return KNOWN_TAG_COLORS[name.toLowerCase()] ?? { colorBg: '#EEF0F2', colorText: '#5C6B7A' };
+/** Colours by ROLE, looked up through the configured tag names (src/tags.ts). */
+export function pickTagColors(
+  name: string,
+  tags: TagNames = DEFAULT_TAGS,
+): { colorBg: string; colorText: string } {
+  const lower = name.toLowerCase();
+  for (const role of Object.keys(ROLE_COLORS) as Array<keyof TagNames>) {
+    if (tags[role].toLowerCase() === lower) return ROLE_COLORS[role]!;
+  }
+  return { colorBg: '#EEF0F2', colorText: '#5C6B7A' };
 }
 
 /**
@@ -41,7 +49,7 @@ export function registerLoopTools(server: ToolHost, gql: Gql, tags: TagNames = D
         (t: any) => (t.name ?? '').toLowerCase() === name.toLowerCase(),
       );
       if (existing) return toolText({ tag: existing.name, created: false });
-      const { colorBg, colorText } = pickTagColors(name);
+      const { colorBg, colorText } = pickTagColors(name, tags);
       const d = await gql(CREATE_TAG, { boardId, name, colorBg, colorText });
       return toolText({ tag: d.createTag.tag.name, created: true });
     },

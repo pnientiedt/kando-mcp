@@ -630,6 +630,17 @@ describe('get_ticket dependencies', () => {
     expect(out.blocked).toBe(true);
   });
 
+  it('shows a blocker of ANOTHER board by its KEY-N via foreignBlockers (KDO-180)', async () => {
+    const server = structuredClone(boardWithBlockers) as any;
+    server.getBoard.stories[0].blockedBy = ['s2', 'b9:x7', 'b9:gone'];
+    server.getBoard.foreignBlockers = [{ ref: 'b9:x7', ticket: 'KSU-12', boardKey: 'KSU', title: 'T' }];
+    const { host, tools } = captureHost();
+    registerReadTools(host, stubFor(server) as never);
+    const out = JSON.parse((await tools.get_ticket({ ticket: 'KDO-1' })).content[0].text);
+    // an unreadable/dangling foreign ref is dropped, like an archived blocker
+    expect(out.blockedBy).toEqual(['KDO-2', 'KSU-12']);
+  });
+
   it('trusts an EMPTY activeBlockedBy even while a blocker sits in a live column', async () => {
     // The proof the derivation moved: s2 is still in `c1`, which the old
     // client-side rule would have called blocking. The server says otherwise,

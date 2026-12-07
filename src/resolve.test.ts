@@ -108,6 +108,10 @@ describe('resolveBlockedBy', () => {
     expect(resolveBlockedBy(board, ['KSU-12', 'kdo-1'])).toEqual(['KSU-12', 's1']);
   });
 
+  it('gives a clear error for a mistyped KEY:N', () => {
+    expect(() => resolveBlockedBy(board, ['KDO:7'])).toThrow(/KDO-7/);
+  });
+
   it('passes a stored <boardId>:<itemId> reference through untouched', () => {
     expect(resolveBlockedBy(board, ['b2:item-7'])).toEqual(['b2:item-7']);
   });

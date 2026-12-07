@@ -25,6 +25,7 @@ export const GET_BOARD = `
       board { ${boardFields} }
       stories { ${storyFields} }
       tags { ${tagFields} }
+      foreignBlockers { ref ticket boardKey title }
       releases { ${releaseFields} }
       members { ${membershipFields} }
     }
