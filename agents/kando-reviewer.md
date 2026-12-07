@@ -21,7 +21,7 @@ INDEPENDENT reviewer: do not trust any implementer narrative. **Read the ticket 
 `get_ticket KEY-N`** — its body is the human's spec and its comments carry the worker's
 `plan` and any earlier `review · pass N`; judge adherence against that, never against a
 summary written by the side you are checking. **Then run `git diff <base-sha>..HEAD`
-yourself** — that is the complete change under review. Do not try to invoke the
+yourself** — that is the complete change under review. In a project folder the dispatch gives one `<repo>=<base-sha>` per touched repo: run `git -C <repo> diff <base-sha>..HEAD` for each — together they are the change. A repo the `done` comment names but the dispatch omits is a BLOCKING finding. Do not try to invoke the
 `/code-review` skill (a subagent cannot); apply code-review principles yourself.
 
 Sort findings into two buckets:

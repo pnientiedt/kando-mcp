@@ -100,9 +100,16 @@ describe('resolveBlockedBy', () => {
     expect(resolveBlockedBy(board, [])).toEqual([]);
   });
 
-  it('refuses a ticket that is not on this board — dependencies are same-board', () => {
+  it('refuses an unknown ticket on THIS board', () => {
     expect(() => resolveBlockedBy(board, ['KDO-99'])).toThrow(/KDO-99/);
-    expect(() => resolveBlockedBy(board, ['OTHER-1'])).toThrow(/same board/i);
+  });
+
+  it('passes a ticket of ANOTHER board through as KEY-N — the server resolves and role-checks it (KDO-179)', () => {
+    expect(resolveBlockedBy(board, ['KSU-12', 'kdo-1'])).toEqual(['KSU-12', 's1']);
+  });
+
+  it('passes a stored <boardId>:<itemId> reference through untouched', () => {
+    expect(resolveBlockedBy(board, ['b2:item-7'])).toEqual(['b2:item-7']);
   });
 
   it('refuses a self-reference', () => {

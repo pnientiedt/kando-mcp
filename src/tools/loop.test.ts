@@ -197,3 +197,131 @@ describe('next_task', () => {
     await expect(tools.next_task({ target: 'TSK' })).rejects.toThrow(/permission/i);
   });
 });
+
+describe('next_task — multi-target, requireTag (KDO-180)', () => {
+  const entry = { ticket: 'KSU-1', kind: 'STORY', id: 's1', storyId: null, columnId: 'c1', title: 'A' };
+  const stub = () => {
+    const calls: Array<{ query: string; variables: any }> = [];
+    const gql = vi.fn(async (query: string, variables: any) => {
+      calls.push({ query, variables });
+      return { nextTask: [entry] };
+    });
+    return { calls, gql };
+  };
+
+  it('sends all targets as ONE joint selection, plus requireTag', async () => {
+    const { calls, gql } = stub();
+    const { host, tools } = capture();
+    registerLoopTools(host, gql as never);
+
+    const out = JSON.parse(
+      (await tools.next_task({ targets: ['KSU', 'KDO'], requireTag: 'refined' })).content[0].text,
+    );
+    expect(out.ticket).toBe('KSU-1');
+    expect(calls).toHaveLength(1);
+    expect(calls[0].variables).toEqual({
+      targets: ['KSU', 'KDO'],
+      excludeTags: ['human-needed', 'pending-ship'],
+      unblockingTags: ['pending-ship'],
+      requireTag: 'refined',
+    });
+    expect(calls[0].query).toContain('requireTag');
+    expect(calls[0].query).toContain('targets');
+  });
+
+  it('a single target with requireTag still works', async () => {
+    const { calls, gql } = stub();
+    const { host, tools } = capture();
+    registerLoopTools(host, gql as never);
+    await tools.next_task({ target: 'KDO-173', requireTag: 'refined' });
+    expect(calls[0].variables).toEqual({
+      target: 'KDO-173',
+      excludeTags: ['human-needed', 'pending-ship'],
+      unblockingTags: ['pending-ship'],
+      requireTag: 'refined',
+    });
+  });
+
+  it('refuses a call with neither target nor targets', async () => {
+    const { gql } = stub();
+    const { host, tools } = capture();
+    registerLoopTools(host, gql as never);
+    await expect(tools.next_task({})).rejects.toThrow(/target/i);
+    await expect(tools.next_task({ targets: [] })).rejects.toThrow(/target/i);
+  });
+
+  it('describes multi-target selection and requireTag', () => {
+    const { host, configs } = capture();
+    registerLoopTools(host, (async () => ({})) as never);
+    const d: string = configs.next_task.description;
+    expect(d).toMatch(/targets/);
+    expect(d).toMatch(/requireTag/);
+    expect(d).toMatch(/other boards?/i);
+  });
+
+  it('uses the configured tag names, not hard-coded ones', async () => {
+    const { calls, gql } = stub();
+    const { host, tools } = capture();
+    registerLoopTools(host, gql as never, {
+      refined: 'ready',
+      claude: 'bot',
+      humanNeeded: 'stuck',
+      pendingShip: 'parked',
+    });
+    await tools.next_task({ targets: ['KDO'], requireTag: 'ready' });
+    expect(calls[0].variables.excludeTags).toEqual(['stuck', 'parked']);
+    expect(calls[0].variables.unblockingTags).toEqual(['parked']);
+  });
+});
+
+describe('loop_preview (KDO-180)', () => {
+  const bucket = (tickets: string[]) => ({ count: tickets.length, tickets });
+  const data = {
+    loopPreview: {
+      done: bucket(['KDO-1']),
+      working: bucket(['KDO-2']),
+      planned: bucket(['KSU-3', 'KDO-4']),
+      pendingShip: bucket([]),
+      humanNeeded: bucket(['KSU-9']),
+    },
+  };
+
+  it('asks the server for the preview with the loop tag names and returns the five buckets', async () => {
+    const calls: Array<{ query: string; variables: any }> = [];
+    const gql = vi.fn(async (query: string, variables: any) => {
+      calls.push({ query, variables });
+      return data;
+    });
+    const { host, tools } = capture();
+    registerLoopTools(host, gql as never);
+
+    const out = JSON.parse(
+      (
+        await tools.loop_preview({
+          targets: ['KDO', 'KSU'],
+          since: '2026-12-08T00:00:00Z',
+          requireTag: 'refined',
+        })
+      ).content[0].text,
+    );
+    expect(out).toEqual(data.loopPreview);
+    expect(calls[0].query).toContain('loopPreview');
+    expect(calls[0].variables).toEqual({
+      targets: ['KDO', 'KSU'],
+      since: '2026-12-08T00:00:00Z',
+      excludeTags: ['human-needed', 'pending-ship'],
+      unblockingTags: ['pending-ship'],
+      requireTag: 'refined',
+      pendingShipTag: 'pending-ship',
+      humanNeededTag: 'human-needed',
+    });
+  });
+
+  it('is registered with a description that names its five numbers', () => {
+    const { host, configs } = capture();
+    registerLoopTools(host, (async () => ({})) as never);
+    const d: string = configs.loop_preview.description;
+    for (const w of ['done', 'working', 'planned', 'pendingShip', 'humanNeeded']) expect(d).toContain(w);
+  });
+});
+

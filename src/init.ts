@@ -9,11 +9,40 @@ import {
 } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadTags } from './tags.js';
 
 const LOOP_AUTH_MARKER = '## Kando autonomous loop — deploy authorization';
 const LOOP_AUTH_BLOCK = `${LOOP_AUTH_MARKER}
 
 The \`/kando-loop\` command runs an autonomous work loop that **spawns worker and reviewer subagents** (the Agent/Task tool) and lets them **commit and push to a \`kando-loop/*\` branch**, and lets the loop **merge that branch to this repo's base branch — whatever it is called (\`main\`, \`master\`, …) — and trigger the deploy** once a batch of tickets is worth shipping — that is its intended, sanctioned flow. The coordinator, not a worker, is what touches the base branch. Do not gate the loop's subagent dispatch, its branch pushes, or its deploys behind asking. (Added by the Kando MCP installer so /kando-loop runs under auto mode; delete this section to withdraw the authorization.)`;
+
+/**
+ * The same authorization for a PROJECT folder that holds several repos (KDO-180):
+ * it names "the repos of this project" instead of "this repo", because the loop
+ * cuts one `kando-loop/*` branch, merges and delivers PER touched repo.
+ */
+const LOOP_AUTH_BLOCK_PROJECT = `${LOOP_AUTH_MARKER}
+
+The \`/kando-loop\` command runs an autonomous work loop from this project folder. It **spawns worker and reviewer subagents** (the Agent/Task tool) and lets them **commit and push to a \`kando-loop/*\` branch** in the repos of this project, and lets the loop **merge that branch to each touched repo's base branch — whatever it is called (\`main\`, \`master\`, …) — and trigger that repo's delivery** once a batch of tickets is worth shipping — that is its intended, sanctioned flow. The coordinator, not a worker, is what touches a base branch. Do not gate the loop's subagent dispatch, its branch pushes, or its deploys behind asking. (Added by the Kando MCP installer so /kando-loop runs under auto mode; delete this section to withdraw the authorization.)`;
+
+const DELIVERY_MARKER = '## Kando loop — delivery';
+const DELIVERY_BLOCK = `${DELIVERY_MARKER}
+
+The autonomous loop always delivers after merging a batch to this repo's base branch; this section says what that means HERE. Replace this text with a few lines the loop can follow, for example:
+
+- "Pushing the base branch deploys; wait for the pipeline run of the merge commit."
+- "Bump the version (\`npm version patch\`), push the branch and the tag, wait for the publish workflow."
+- "Nothing to deliver — merge and verify with \`npm test\`."
+
+Until this is filled in, the loop merges and verifies with the repo's own tests.`;
+
+/** Add the delivery-section stub unless the repo already has the section (human text is never touched). */
+export function ensureDeliverySection(text: string): string {
+  const src = text ?? '';
+  if (src.includes(DELIVERY_MARKER)) return src;
+  const base = src.trimEnd();
+  return (base ? base + '\n\n' : '') + DELIVERY_BLOCK + '\n';
+}
 
 /**
  * Ensure a repo's CLAUDE.md carries the CURRENT loop deploy-authorization section.
@@ -28,18 +57,19 @@ The \`/kando-loop\` command runs an autonomous work loop that **spawns worker an
  * always written it — a leaf section. A hand-edited block carrying `###` subsections
  * of its own would lose them, and that is the intended trade: the block is ours.
  */
-export function ensureLoopAuthorization(text: string): string {
+export function ensureLoopAuthorization(text: string, opts: { project?: boolean } = {}): string {
   const src = text ?? '';
+  const LOOP_AUTH_BLOCK_ = opts.project ? LOOP_AUTH_BLOCK_PROJECT : LOOP_AUTH_BLOCK;
   const at = src.indexOf(LOOP_AUTH_MARKER);
   if (at === -1) {
     const base = src.trimEnd();
-    return (base ? base + '\n\n' : '') + LOOP_AUTH_BLOCK + '\n';
+    return (base ? base + '\n\n' : '') + LOOP_AUTH_BLOCK_ + '\n';
   }
   const rest = src.slice(at + LOOP_AUTH_MARKER.length);
   const nextHeading = rest.search(/\n## /);
   const before = src.slice(0, at).trimEnd();
   const after = nextHeading === -1 ? '' : rest.slice(nextHeading + 1);
-  return (before ? before + '\n\n' : '') + LOOP_AUTH_BLOCK + '\n' + (after ? '\n' + after : '');
+  return (before ? before + '\n\n' : '') + LOOP_AUTH_BLOCK_ + '\n' + (after ? '\n' + after : '');
 }
 
 /**
@@ -63,6 +93,7 @@ export const LOOP_TOOL_PERMISSIONS = [
   'mcp__kando__get_ticket',
   'mcp__kando__search_tickets',
   'mcp__kando__next_task',
+  'mcp__kando__loop_preview',
   'mcp__kando__ensure_tag',
   'mcp__kando__update_ticket',
   'mcp__kando__move_ticket',
@@ -275,11 +306,16 @@ export function ensureWorkflowHook(settings: any, command: string): any {
 }
 
 /** The `.mcp.json` server entry: `npx -y kando-mcp serve`, wrapped in `cmd /c` on Windows. */
-export function mcpServerEntry(platform: NodeJS.Platform = process.platform): {
+export function mcpServerEntry(
+  platform: NodeJS.Platform = process.platform,
+  version?: string,
+): {
   command: string;
   args: string[];
 } {
-  const base = ['-y', 'kando-mcp', 'serve'];
+  // KDO-180: with a version the server is PINNED to the one `init` installed, so
+  // server and skills update together (re-run `init` to move both).
+  const base = ['-y', version ? `kando-mcp@${version}` : 'kando-mcp', 'serve'];
   return platform === 'win32'
     ? { command: 'cmd', args: ['/c', 'npx', ...base] }
     : { command: 'npx', args: base };
@@ -314,7 +350,7 @@ export function gitWorkTreeRoot(dir: string): string | null {
 
 /**
  * Wire the Kando MCP into a target repo (cross-platform, pure Node):
- * `.mcp.json` → `npx kando-mcp serve`, skills/commands/agents into `.claude/`, the Node
+ * `.mcp.json` → `npx kando-mcp@<version> serve`, skills/commands/agents into `.claude/`, the Node
  * workflow hook, settings approval + hook registration + loop tool permissions,
  * CLAUDE.md loop-auth, and
  * `.gitignore` for the personal settings file. `init` also runs legacy cleanup
@@ -350,7 +386,7 @@ export function init(targetDir: string, opts: { force?: boolean } = {}): InitRep
 
   // 1) .mcp.json → npx kando-mcp serve
   const mcpJsonPath = join(target, '.mcp.json');
-  track(mcpJsonPath, JSON.stringify(mergeMcpJson(readJson(mcpJsonPath), mcpServerEntry()), null, 2) + '\n');
+  track(mcpJsonPath, JSON.stringify(mergeMcpJson(readJson(mcpJsonPath), mcpServerEntry(process.platform, current)), null, 2) + '\n');
 
   // 2) skills + commands + agents (shipped in the package)
   for (const dir of ['skills', 'commands', 'agents']) {
@@ -378,7 +414,11 @@ export function init(targetDir: string, opts: { force?: boolean } = {}): InitRep
 
   // 5) CLAUDE.md loop-auth
   const claudeMdPath = join(target, 'CLAUDE.md');
-  track(claudeMdPath, ensureLoopAuthorization(readText(claudeMdPath)));
+  // A folder with no git work tree is a PROJECT folder holding several repos.
+  const isRepo = gitWorkTreeRoot(target) !== null;
+  let claudeMd = ensureLoopAuthorization(readText(claudeMdPath), { project: !isRepo });
+  if (isRepo) claudeMd = ensureDeliverySection(claudeMd);
+  track(claudeMdPath, claudeMd);
 
   // 6) .gitignore — ignore the personal settings file, but only where git is
   // watching. Outside a work tree there is nothing to ignore, and writing a
@@ -394,7 +434,12 @@ export function init(targetDir: string, opts: { force?: boolean } = {}): InitRep
   }
 
   // 7) version marker — last, so a half-failed init is not recorded as installed
-  track(join(target, '.claude', 'kando.json'), JSON.stringify({ version: current }, null, 2) + '\n');
+  // The role tags live here, in ONE place; skills, agents and the server read them.
+  // A name a human already changed is kept.
+  track(
+    join(target, '.claude', 'kando.json'),
+    JSON.stringify({ version: current, tags: loadTags(target) }, null, 2) + '\n',
+  );
 
   return { previous, current, target, changes, inGitRepo: gitWorkTreeRoot(target) !== null };
 }

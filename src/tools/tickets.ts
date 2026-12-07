@@ -127,7 +127,7 @@ function createVars(
 const blockedByShape = z
   .array(z.string())
   .optional()
-  .describe('ticket KEY-Ns on the SAME board that must be Done first; [] clears them');
+  .describe('ticket KEY-Ns (any board you can read) that must be Done first; [] clears them');
 
 /** The `position` argument shared by create_story / create_subtask. */
 const positionShape = z
@@ -262,7 +262,7 @@ export function registerTicketTools(server: ToolHost, gql: Gql, botEmail: string
     {
       description:
         'Edit a ticket (title/body/tags/assignee/release/estimate/snooze/column/blockedBy). ' +
-        'blockedBy takes ticket KEY-Ns on the same board that must be Done before this one is workable; ' +
+        'blockedBy takes ticket KEY-Ns, of this or another board you can read, that must be Done before this one is workable; ' +
         'pass [] to clear them.',
       inputSchema: { ticket: z.string(), ...patchShape },
     },
