@@ -25,6 +25,16 @@ import {
 import { parseInitArgs } from './cli.js';
 import { statSync, readdirSync } from 'node:fs';
 
+describe('mcpServerEntry (KDO-180: fixed version)', () => {
+  it('pins kando-mcp@<version> so server and skills update together', () => {
+    expect(mcpServerEntry('linux', '0.18.0')).toEqual({ command: 'npx', args: ['-y', 'kando-mcp@0.18.0', 'serve'] });
+    expect(mcpServerEntry('win32', '0.18.0')).toEqual({
+      command: 'cmd',
+      args: ['/c', 'npx', '-y', 'kando-mcp@0.18.0', 'serve'],
+    });
+  });
+});
+
 describe('mcpServerEntry', () => {
   it('uses plain npx on posix', () => {
     expect(mcpServerEntry('linux')).toEqual({ command: 'npx', args: ['-y', 'kando-mcp', 'serve'] });
@@ -225,7 +235,7 @@ describe('init (integration)', () => {
     init(dir);
 
     const mcp = JSON.parse(readFileSync(join(dir, '.mcp.json'), 'utf8'));
-    expect(mcp.mcpServers.kando).toEqual(mcpServerEntry());
+    expect(mcp.mcpServers.kando).toEqual(mcpServerEntry(process.platform, CUR));
 
     expect(existsSync(join(dir, '.claude', 'skills', 'kando', 'SKILL.md'))).toBe(true);
     expect(existsSync(join(dir, '.claude', 'agents', 'kando-reviewer.md'))).toBe(true);
@@ -408,7 +418,10 @@ describe('init report + scenarios', () => {
     expect(r.changes.length).toBeGreaterThan(0);
     expect(r.changes.every((c) => c.status === 'added')).toBe(true);
     expect(r.changes.map((c) => c.path)).toContain('.claude/kando.json');
-    expect(JSON.parse(readFileSync(join(d, '.claude', 'kando.json'), 'utf8'))).toEqual({ version: CUR });
+    expect(JSON.parse(readFileSync(join(d, '.claude', 'kando.json'), 'utf8'))).toEqual({
+      version: CUR,
+      tags: { refined: 'refined', claude: 'claude', humanNeeded: 'human-needed', pendingShip: 'pending-ship' },
+    });
     expect(formatInitReport(r, { verbose: false })).toContain(`Fresh install: v${CUR}`);
   });
 
@@ -560,5 +573,79 @@ describe('parseInitArgs', () => {
     expect(parseInitArgs([])).toEqual({ dir: '.', force: false, verbose: false });
     expect(parseInitArgs(['--force', 'x', '--verbose'])).toEqual({ dir: 'x', force: true, verbose: true });
     expect(parseInitArgs(['x', '--verbose'])).toEqual({ dir: 'x', force: false, verbose: true });
+  });
+});
+
+
+describe('init for a project folder (KDO-180)', () => {
+  const tmp2 = (n: string) => mkdtempSync(join(tmpdir(), `kando-init-${n}-`));
+
+  it('pins the running version in .mcp.json', () => {
+    const d = tmp2('pin');
+    init(d);
+    const mcp = JSON.parse(readFileSync(join(d, '.mcp.json'), 'utf8'));
+    expect(mcp.mcpServers.kando.args).toContain(`kando-mcp@${CUR}`);
+    expect(mcp.mcpServers.kando.args).not.toContain('kando-mcp');
+  });
+
+  it('keeps tag names a human already customized in .claude/kando.json', () => {
+    const d = tmp2('tags');
+    mkdirSync(join(d, '.claude'), { recursive: true });
+    writeFileSync(join(d, '.claude', 'kando.json'), JSON.stringify({ version: '0.0.1', tags: { refined: 'ready' } }));
+    init(d);
+    const m = JSON.parse(readFileSync(join(d, '.claude', 'kando.json'), 'utf8'));
+    expect(m.version).toBe(CUR);
+    expect(m.tags).toEqual({
+      refined: 'ready',
+      claude: 'claude',
+      humanNeeded: 'human-needed',
+      pendingShip: 'pending-ship',
+    });
+  });
+
+  it('a folder without its own .git words the loop authorization for "the repos of this project"', () => {
+    const d = tmp2('proj');
+    mkdirSync(join(d, 'app', '.git'), { recursive: true });
+    init(d);
+    const md = readFileSync(join(d, 'CLAUDE.md'), 'utf8');
+    expect(md).toContain('the repos of this project');
+    expect(md).toContain('Kando autonomous loop — deploy authorization');
+    expect(existsSync(join(d, '.gitignore'))).toBe(false);
+    // no per-repo delivery stub in a plain project folder
+    expect(md).not.toContain('Kando loop — delivery');
+  });
+
+  it('a repo keeps the single-repo wording and gets a delivery-section stub it never overwrites', () => {
+    const d = tmp2('repo');
+    mkdirSync(join(d, '.git'), { recursive: true });
+    init(d);
+    let md = readFileSync(join(d, 'CLAUDE.md'), 'utf8');
+    expect(md).toContain("this repo's base branch");
+    expect(md).not.toContain('the repos of this project');
+    expect(md).toContain('## Kando loop — delivery');
+    md = md.replace('## Kando loop — delivery', '## Kando loop — delivery\n\nMy own: tag a release.');
+    writeFileSync(join(d, 'CLAUDE.md'), md);
+    init(d);
+    expect(readFileSync(join(d, 'CLAUDE.md'), 'utf8')).toContain('My own: tag a release.');
+  });
+
+  it('pre-grants loop_preview', () => {
+    expect(LOOP_TOOL_PERMISSIONS).toContain('mcp__kando__loop_preview');
+  });
+});
+
+describe('ensureLoopAuthorization — project wording', () => {
+  it('names the repos of this project when asked', () => {
+    const out = ensureLoopAuthorization('', { project: true });
+    expect(out).toContain('the repos of this project');
+    expect(out).toContain('kando-loop/*');
+    expect(out).toMatch(/coordinator, not a worker, is what touches/);
+  });
+  it('is idempotent in both variants and switches variant in place', () => {
+    const a = ensureLoopAuthorization('# P\n', { project: true });
+    expect(ensureLoopAuthorization(a, { project: true })).toBe(a);
+    const b = ensureLoopAuthorization(a);
+    expect(b).not.toContain('the repos of this project');
+    expect((b.match(/deploy authorization/g) ?? []).length).toBe(1);
   });
 });

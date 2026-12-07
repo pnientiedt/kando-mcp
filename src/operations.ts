@@ -25,6 +25,7 @@ export const GET_BOARD = `
       board { ${boardFields} }
       stories { ${storyFields} }
       tags { ${tagFields} }
+      foreignBlockers { ref ticket boardKey title }
       releases { ${releaseFields} }
       members { ${membershipFields} }
     }
@@ -262,9 +263,22 @@ export const RESOLVE_DECISION_REF = `
 // tool takes the first. No `boardId`/`boardKey` in the selection — `KEY-N`
 // already names the board.
 export const NEXT_TASK = `
-  query NextTask($target: String, $excludeTags: [String!], $unblockingTags: [String!]) {
-    nextTask(target: $target, excludeTags: $excludeTags, unblockingTags: $unblockingTags) {
+  query NextTask($target: String, $targets: [String!], $excludeTags: [String!], $unblockingTags: [String!],
+    $requireTag: String) {
+    nextTask(target: $target, targets: $targets, excludeTags: $excludeTags, unblockingTags: $unblockingTags,
+      requireTag: $requireTag) {
       ticket kind id storyId columnId title
+    }
+  }`;
+
+// KDO-179/180: the numbers of one loop over the same targets as nextTask.
+export const LOOP_PREVIEW = `
+  query LoopPreview($targets: [String!], $since: AWSDateTime!, $excludeTags: [String!], $unblockingTags: [String!],
+    $requireTag: String, $pendingShipTag: String, $humanNeededTag: String) {
+    loopPreview(targets: $targets, since: $since, excludeTags: $excludeTags, unblockingTags: $unblockingTags,
+      requireTag: $requireTag, pendingShipTag: $pendingShipTag, humanNeededTag: $humanNeededTag) {
+      done { count tickets } working { count tickets } planned { count tickets }
+      pendingShip { count tickets } humanNeeded { count tickets }
     }
   }`;
 

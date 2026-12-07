@@ -78,9 +78,9 @@ export function resolveAssignee(bc: any, value: string, botEmail: string | null)
  * raw item id passes through when it names something on this board, so an id
  * read back out of a ticket can be handed straight back in.
  *
- * Dependencies are SAME-BOARD by construction — the backend stores bare ids
- * with no board — so a KEY-N this board does not contain is refused rather
- * than stored as a reference that can never resolve. An empty list clears
+ * A dependency may sit on ANOTHER board (KDO-179): a KEY-N of a different board
+ * key, or a stored `<boardId>:<itemId>`, passes through for the server to resolve
+ * and role-check. A KEY-N of THIS board that does not exist is refused. An empty list clears
  * every dependency; that is a list's own natural "none", unlike the ''-clears
  * convention the scalar fields use.
  */
@@ -99,13 +99,18 @@ export function resolveBlockedBy(bc: any, values: string[], selfTicket?: string)
     }
     const byId = items.find((i) => i.id === raw);
     if (byId) return byId.id;
+    // A stored cross-board reference `<boardId>:<itemId>`, echoed back verbatim.
+    if (/^[^:\s]+:[^:\s]+$/.test(raw)) {
+      if (/^[A-Za-z]{1,10}:\d+$/.test(raw)) throw bad(`"${raw}" is not a ticket id — did you mean ${raw.replace(':', '-').toUpperCase()}?`);
+      return raw;
+    }
     const m = raw.match(/^([A-Za-z]{1,10})-(\d+)$/);
     if (!m) throw bad(`"${raw}" is not a ticket id (expected KEY-N, e.g. KDO-7).`);
-    if (key && m[1].toUpperCase() !== key.toUpperCase()) {
-      throw bad(`${raw} is not on this board (${key}). A blockedBy dependency must be on the same board.`);
-    }
+    // Another board's ticket (KDO-179): the server resolves the KEY-N and checks
+    // the caller's membership there — we cannot, we only hold this board.
+    if (key && m[1].toUpperCase() !== key.toUpperCase()) return `${m[1].toUpperCase()}-${m[2]}`;
     const hit = items.find((i) => i.num === Number(m[2]));
-    if (!hit) throw bad(`No ticket ${raw} on this board. A blockedBy dependency must be on the same board.`);
+    if (!hit) throw bad(`No ticket ${raw} on this board (${key}).`);
     return hit.id;
   });
 }

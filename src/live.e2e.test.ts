@@ -143,6 +143,39 @@ describe.skipIf(!LIVE)('live: bot drives create → move → archive', () => {
   }, 30_000);
 
   /**
+   * KDO-180 over KDO-179's deployed backend: several targets, `requireTag`, and
+   * the loop preview. Only a live call proves the query arguments are real.
+   */
+  it('next_task takes targets + requireTag, and loop_preview answers its five buckets', async () => {
+    await tools.ensure_tag({ board: boardKey, name: 'refined' });
+    const plain = JSON.parse(
+      (await tools.create_story({ board: boardKey, title: 'e2e not refined' })).content[0].text,
+    );
+    const refined = JSON.parse(
+      (await tools.create_story({ board: boardKey, title: 'e2e refined', tags: ['refined'] })).content[0].text,
+    );
+    const out = JSON.parse(
+      (await tools.next_task({ targets: [boardKey], requireTag: 'refined' })).content[0].text,
+    );
+    expect(out.ticket).toBe(refined.ticket);
+    expect(out.ticket).not.toBe(plain.ticket);
+
+    const prev = JSON.parse(
+      (
+        await tools.loop_preview({
+          targets: [boardKey],
+          since: new Date(Date.now() - 60_000).toISOString(),
+          requireTag: 'refined',
+        })
+      ).content[0].text,
+    );
+    for (const b of ['done', 'working', 'planned', 'pendingShip', 'humanNeeded']) {
+      expect(prev[b]).toEqual({ count: expect.any(Number), tickets: expect.any(Array) });
+    }
+    expect(prev.planned.tickets).toContain(refined.ticket);
+  }, 60_000);
+
+  /**
    * KDO-90/KDO-91's acceptance, end to end against the deployed backend — the one
    * claim a fake gql cannot make. Archiving through MCP used to be a one-way door:
    * `resolveTicket` 404'd archived tickets, so the tool that restores one could

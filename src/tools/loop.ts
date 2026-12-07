@@ -1,48 +1,39 @@
 import { z } from 'zod';
 import { KandoError } from '../graphql.js';
 import { type Gql, type ToolHost, toolText, resolveBoardId } from './read.js';
-import { GET_BOARD, CREATE_TAG, NEXT_TASK } from '../operations.js';
+import { GET_BOARD, CREATE_TAG, NEXT_TASK, LOOP_PREVIEW } from '../operations.js';
+import { DEFAULT_TAGS, excludeTags, unblockingTags, type TagNames } from '../tags.js';
 
-const KNOWN_TAG_COLORS: Record<string, { colorBg: string; colorText: string }> = {
+const ROLE_COLORS: Partial<Record<keyof TagNames, { colorBg: string; colorText: string }>> = {
   claude: { colorBg: '#FFF1E0', colorText: '#B76E00' }, // orange
-  'human-needed': { colorBg: '#FCE7F3', colorText: '#BE185D' }, // pink
+  humanNeeded: { colorBg: '#FCE7F3', colorText: '#BE185D' }, // pink
   refined: { colorBg: '#E3F6EA', colorText: '#1F845A' }, // green
 };
 
-export function pickTagColors(name: string): { colorBg: string; colorText: string } {
-  return KNOWN_TAG_COLORS[name.toLowerCase()] ?? { colorBg: '#EEF0F2', colorText: '#5C6B7A' };
+/** Colours by ROLE, looked up through the configured tag names (src/tags.ts). */
+export function pickTagColors(
+  name: string,
+  tags: TagNames = DEFAULT_TAGS,
+): { colorBg: string; colorText: string } {
+  const lower = name.toLowerCase();
+  for (const role of Object.keys(ROLE_COLORS) as Array<keyof TagNames>) {
+    if (tags[role].toLowerCase() === lower) return ROLE_COLORS[role]!;
+  }
+  return { colorBg: '#EEF0F2', colorText: '#5C6B7A' };
 }
 
 /**
- * The tags this suite treats as "not workable by the loop": a ticket a human
- * has claimed, and one the loop has finished and parked on its branch awaiting
- * a batched deploy. The server resolves these NAMES per board and hard-codes
- * neither — they are this suite's conventions, not Kando's.
- *
- * See UNBLOCKING_TAGS below for the separate "does this ticket still block ITS
- * DEPENDENTS" question — the two overlap on `pending-ship` but answer different
- * questions.
+ * The loop's tag lists come from `../tags.ts` (one central definition, KDO-180).
+ * `UNBLOCKING_TAGS` stays exported for the default roles: `pending-ship` stops
+ * blocking dependents right away (KDO-104/KDO-106) while `human-needed` keeps
+ * blocking — a stall is not finished work.
  */
-const EXCLUDE_TAGS = ['human-needed', 'pending-ship'];
-
-/**
- * Tags whose presence tells Kando's blocker resolution "this ticket no longer
- * blocks its dependents" — distinct from EXCLUDE_TAGS, which says "don't serve
- * ME this ticket". Both lists contain `pending-ship` but mean different things:
- * a ticket the loop finished and parked awaiting a batched deploy should stop
- * blocking a dependent subtask right away (KDO-104/KDO-106), even though the
- * loop itself still must not be handed that ticket again.
- *
- * `human-needed` deliberately stays out of this list: a ticket stalled waiting
- * on a human is not finished, so it is right for it to keep blocking its
- * dependents — it should stay stopped, not silently unblock downstream work.
- */
-export const UNBLOCKING_TAGS = ['pending-ship'];
+export const UNBLOCKING_TAGS = unblockingTags(DEFAULT_TAGS);
 
 // No `botEmail`: KDO-99 selects against the CALLER's identity server-side, so
 // "assigned to a human" is "assigned to someone other than me" without this
 // server looking a bot member up by email first.
-export function registerLoopTools(server: ToolHost, gql: Gql) {
+export function registerLoopTools(server: ToolHost, gql: Gql, tags: TagNames = DEFAULT_TAGS) {
   server.registerTool(
     'ensure_tag',
     {
@@ -58,7 +49,7 @@ export function registerLoopTools(server: ToolHost, gql: Gql) {
         (t: any) => (t.name ?? '').toLowerCase() === name.toLowerCase(),
       );
       if (existing) return toolText({ tag: existing.name, created: false });
-      const { colorBg, colorText } = pickTagColors(name);
+      const { colorBg, colorText } = pickTagColors(name, tags);
       const d = await gql(CREATE_TAG, { boardId, name, colorBg, colorText });
       return toolText({ tag: d.createTag.tag.name, created: true });
     },
@@ -68,7 +59,11 @@ export function registerLoopTools(server: ToolHost, gql: Gql) {
     'next_task',
     {
       description:
-        'Return the next workable ticket in a target (board key, or a KEY-N story/subtask), or {none:true}. ' +
+        'Return the next workable ticket over one or more targets (board keys, or KEY-N stories/subtasks), or {none:true}. ' +
+        'Pass `targets` to select over several boards TOGETHER: all candidates of all targets are ranked at once, ' +
+        'and a blocker on other boards counts (a KSU ticket waiting on a KDO ticket comes after it). `target` ' +
+        '(single) still works. `requireTag` serves only tickets carrying that tag (a subtask counts when its story ' +
+        'does) — the loop always passes the refined tag. ' +
         'Selection happens in Kando (KDO-99), so every consumer gets the same answer: subtasks of a STARTED ' +
         'container story first — one with a subtask past the first column, incl. Done — then standalone ' +
         'stories, then subtasks of untouched containers. Skips Done, snoozed, blocked (an unresolved ' +
@@ -79,12 +74,26 @@ export function registerLoopTools(server: ToolHost, gql: Gql) {
         'resolved blocker, so a subtask and the dependent subtask waiting on it land in the same batch and ' +
         'the container story ships whole, instead of the dependent silently never being served. Work units ' +
         'are standalone stories and subtasks, never a container story.',
-      inputSchema: { target: z.string().describe('board key/id, or a ticket KEY-N') },
+      inputSchema: {
+        target: z.string().optional().describe('one board key/id, or a ticket KEY-N'),
+        targets: z.array(z.string()).optional().describe('several board keys / KEY-N, selected over jointly'),
+        requireTag: z.string().optional().describe('only serve tickets carrying this tag name'),
+      },
     },
-    async ({ target }) => {
+    async ({ target, targets, requireTag }) => {
+      const list_ = targets && targets.length ? targets : target ? [target] : [];
+      if (!list_.length) {
+        throw new KandoError('next_task needs a `target` or a non-empty `targets` list.', 'BAD_INPUT');
+      }
+      const label = list_.join(', ');
       let list: any[];
       try {
-        const vars = { target, excludeTags: EXCLUDE_TAGS, unblockingTags: UNBLOCKING_TAGS };
+        const vars: Record<string, unknown> = {
+          ...(targets && targets.length ? { targets } : { target }),
+          excludeTags: excludeTags(tags),
+          unblockingTags: unblockingTags(tags),
+          ...(requireTag ? { requireTag } : {}),
+        };
         list = (await gql(NEXT_TASK, vars)).nextTask ?? [];
       } catch (e) {
         // BAD_INPUT's table message is write-shaped ("that didn't save"), which
@@ -92,7 +101,7 @@ export function registerLoopTools(server: ToolHost, gql: Gql) {
         // it was, so name both.
         if (e instanceof KandoError && e.token === 'BAD_INPUT') {
           throw new KandoError(
-            `next_task could not use the target "${target}": it is either archived (restore it with ` +
+            `next_task could not use the target "${label}": it is either archived (restore it with ` +
               'unarchive_ticket) or not a board key / KEY-N ticket id.',
             'BAD_INPUT',
           );
@@ -110,6 +119,34 @@ export function registerLoopTools(server: ToolHost, gql: Gql) {
         columnId: top.columnId,
         title: top.title,
       });
+    },
+  );
+
+  server.registerTool(
+    'loop_preview',
+    {
+      description:
+        'The numbers of one autonomous loop over the same targets/parameters as next_task, plus `since` ' +
+        '(loop start). Returns five buckets, each {count, tickets:[KEY-N]}: done (entered the last column since ' +
+        '`since`), working (a middle column, assigned to the caller), planned (workable now, or blocked only by ' +
+        'tickets inside the targets), pendingShip and humanNeeded (by the configured tag names).',
+      inputSchema: {
+        targets: z.array(z.string()).describe('board keys / KEY-N, as for next_task'),
+        since: z.string().describe('ISO datetime the loop started'),
+        requireTag: z.string().optional().describe('count only tickets carrying this tag name'),
+      },
+    },
+    async ({ targets, since, requireTag }) => {
+      const vars = {
+        targets,
+        since,
+        excludeTags: excludeTags(tags),
+        unblockingTags: unblockingTags(tags),
+        ...(requireTag ? { requireTag } : {}),
+        pendingShipTag: tags.pendingShip,
+        humanNeededTag: tags.humanNeeded,
+      };
+      return toolText((await gql(LOOP_PREVIEW, vars)).loopPreview);
     },
   );
 }

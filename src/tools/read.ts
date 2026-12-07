@@ -263,7 +263,13 @@ export function registerReadTools(server: ToolHost, gql: Gql) {
       // archived rows) — dropped rather than rendered as a broken reference.
       const blockersFor = (raw: any) => ({
         list: (raw.blockedBy ?? [])
-          .map((id: string) => ctx.ticketOf.get(id))
+          .map((id: string) =>
+            // KDO-179: a blocker of another board is stored as `<boardId>:<itemId>`;
+            // the backend lists its display info in `foreignBlockers`.
+            id.includes(':')
+              ? ((bc.foreignBlockers ?? []).find((f: any) => f.ref === id)?.ticket ?? undefined)
+              : ctx.ticketOf.get(id),
+          )
           .filter((t: string | undefined): t is string => t != null),
         blocked: (raw.activeBlockedBy ?? []).length > 0,
       });

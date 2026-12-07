@@ -7,6 +7,7 @@ import { registerDecisionTools } from './tools/decisions.js';
 import { registerLoopTools } from './tools/loop.js';
 import { registerImageTools } from './tools/images.js';
 import { bulletproofHost } from './tools/safe.js';
+import { loadTags } from './tags.js';
 import { makeOnceNotice } from './sessionNotice.js';
 
 export function buildServer(
@@ -23,7 +24,7 @@ export function buildServer(
   registerRegistryTools(host, gql);
   registerCommentTools(host, gql);
   registerDecisionTools(host, gql, opts.email ?? null);
-  registerLoopTools(host, gql);
+  registerLoopTools(host, gql, loadTags(process.cwd()));
   registerImageTools(host, gql);
   return server;
 }

@@ -14,7 +14,7 @@ const asyncFallback = ref('async-fallback.md');
 const redFlush = ref('red-flush.md');
 
 describe('kando-autonomous-loop slimmed skill + reference files', () => {
-  const refs = ['red-flush.md', 'async-fallback.md', 'verify-commands.md', 'retire-branch.md'];
+  const refs = ['red-flush.md', 'async-fallback.md', 'verify-commands.md', 'retire-branch.md', 'multi-repo.md', 'wait-mode.md', 'finish.md'];
 
   it('SKILL.md is at most 18 KB', () => {
     expect(Buffer.byteLength(skill, 'utf8')).toBeLessThanOrEqual(18 * 1024);
@@ -34,7 +34,7 @@ describe('kando-autonomous-loop slimmed skill + reference files', () => {
 
 describe('kando-autonomous-loop branch pruning', () => {
   it('prunes leftovers before cutting the new loop branch', () => {
-    const prune = skill.indexOf("git branch --merged <base> --list 'kando-loop/*'");
+    const prune = skill.indexOf("git branch --merged origin/<base> --list 'kando-loop/*'");
     const cut = skill.indexOf('git checkout -b kando-loop/<run-id>');
     expect(prune).toBeGreaterThan(-1);
     expect(cut).toBeGreaterThan(-1);
@@ -238,5 +238,111 @@ describe('cheaper review rounds (KDO-176)', () => {
   it('worker and reviewer trim test output', () => {
     expect(worker).toMatch(/2>&1 \| tail -n 40/);
     expect(reviewer).toMatch(/2>&1 \| tail -n 40/);
+  });
+});
+
+
+describe('multi-repo loop, --wait, --run, always refined (KDO-180)', () => {
+  const multiRepo = ref('multi-repo.md');
+  const waitMode = ref('wait-mode.md');
+  const worker = read(join(__dirname, '..', 'agents', 'kando-worker.md'));
+  const reviewer = read(join(__dirname, '..', 'agents', 'kando-reviewer.md'));
+  const command = read(join(__dirname, '..', 'commands', 'kando-loop.md'));
+  const everything = [skill, multiRepo, waitMode, ref('retire-branch.md'), ref('red-flush.md')].join('\n');
+
+  it('never merges via `git checkout <base>` — detached merge on origin/<base>, push HEAD:<base>', () => {
+    expect(everything).not.toMatch(/git checkout <base>/);
+    expect(skill).toMatch(/git checkout --detach origin\/<base>/);
+    expect(skill).toMatch(/git merge --no-ff kando-loop\/<run-id>/);
+    expect(skill).toMatch(/git push origin HEAD:<base>/);
+    expect(skill).toMatch(/local `<base>`[^\n]*never (changed|touched|modified)|never (change|touch|modify)[^\n]*local `<base>`/i);
+  });
+
+  it('retires the branch from a detached head, not by checking out <base>', () => {
+    expect(ref('retire-branch.md')).toMatch(/--detach origin\/<base>/);
+  });
+
+  it('multi-repo.md: repo discovery, repo choice by the worker, repo:<name> hint', () => {
+    expect(multiRepo).toMatch(/subfolders? with a `\.git`|sub-?folders? containing `\.git`/i);
+    expect(multiRepo).toMatch(/starting folder is itself a repo[^\n]*(as before|unchanged|like today)/i);
+    expect(multiRepo).toMatch(/repo:<name>/);
+    expect(multiRepo).toMatch(/worker (chooses|picks)/i);
+  });
+
+  it('multi-repo.md: per touched repo its own branch, <base>, verification, delivery and flush', () => {
+    for (const w of ['loop branch', '<base>', 'verification', 'delivery', 'flush']) {
+      expect(multiRepo.toLowerCase()).toContain(w.toLowerCase());
+    }
+    expect(multiRepo).toMatch(/per (touched )?repo|each (touched )?repo/i);
+    expect(multiRepo).toMatch(/first touch/i);
+  });
+
+  it('multi-repo.md: a ticket over two repos ships only when both flushes are green', () => {
+    expect(multiRepo).toMatch(/both|every (touched )?repo/i);
+    expect(multiRepo).toMatch(/shipped[^\n]*(green|all)/i);
+  });
+
+  it('multi-repo.md: delivery comes from the repo CLAUDE.md section "Kando loop — delivery"', () => {
+    expect(multiRepo).toContain('## Kando loop — delivery');
+    expect(multiRepo).toMatch(/no delivery[^\n]*merge[^\n]*verif|merge and verif/i);
+  });
+
+  it('skill always passes requireTag with the refined tag and explains "not refined"', () => {
+    expect(skill).toMatch(/next_task\([^)]*requireTag/);
+    expect(skill).toMatch(/\.claude\/kando\.json/);
+    expect(skill).toMatch(/tags\.refined|`refined`/);
+    expect(skill).toMatch(/not refined/i);
+    expect(skill).toMatch(/targets/);
+  });
+
+  it('skill selects over ALL boards as ONE joint next_task', () => {
+    expect(skill).toMatch(/one (joint|shared) (selection|call)|jointly|a single `next_task`/i);
+  });
+
+  it('--run <id> fixes the run id, in the command and the skill', () => {
+    expect(command).toMatch(/--run/);
+    expect(skill).toMatch(/--run <id>/);
+    expect(skill).toMatch(/<run-id>[^\n]*(given|supplied|from outside)|(given|supplied)[^\n]*<run-id>/i);
+  });
+
+  it('--wait: keep checking sparsely without Claude cost, flush first, visible waiting state', () => {
+    expect(command).toMatch(/--wait/);
+    expect(skill).toMatch(/--wait/);
+    expect(skill).toMatch(/Read `wait-mode\.md`/);
+    expect(waitMode).toMatch(/flush/i);
+    expect(waitMode).toMatch(/Monitor/);
+    expect(waitMode).toMatch(/waiting/i);
+    expect(waitMode).toMatch(/backoff|longer interval|sparse/i);
+    expect(waitMode).toMatch(/no (Claude|model) (cost|tokens)|without (spending|using) (Claude|tokens)/i);
+  });
+
+  it('command still accepts a single ticket and lists the flags', () => {
+    expect(command).toMatch(/argument-hint:[^\n]*--wait[^\n]*--run|argument-hint:[^\n]*--run[^\n]*--wait/);
+    expect(command).toMatch(/KDO-173|KEY-N/);
+  });
+
+  it('worker: picks repos by the ticket, names touched repos in the hand-back and done comment', () => {
+    expect(worker).toMatch(/repo:<name>/);
+    expect(worker).toMatch(/touched repos?/i);
+    expect(worker).toMatch(/done[^\n]*(comment)?[^\n]*repos?|repos?[^\n]*done/i);
+    expect(worker).toMatch(/kando-loop\/<run-id>[^\n]*(each|every|per)|(each|every|per)[^\n]*kando-loop\/<run-id>/i);
+    // contract anchors the older tests rely on stay intact
+    expect(worker).toMatch(/ready-for-review\|pushed\|blocked: <sha>/);
+  });
+
+  it('worker reads role tag names from .claude/kando.json', () => {
+    expect(worker).toMatch(/\.claude\/kando\.json/);
+  });
+
+  it('reviewer: reviews the diff per touched repo', () => {
+    expect(reviewer).toMatch(/git -C/);
+    expect(reviewer).toMatch(/repo/i);
+    expect(reviewer).toMatch(/git diff <base-sha>\.\.HEAD/);
+  });
+
+  it('dispatch templates stay minimal', () => {
+    const m = skill.match(/^> KEY-N \|[^\n]*$/gm) ?? [];
+    expect(m.length).toBeGreaterThanOrEqual(2);
+    for (const l of m) expect(l.length).toBeLessThanOrEqual(300);
   });
 });
