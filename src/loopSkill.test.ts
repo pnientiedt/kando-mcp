@@ -346,3 +346,57 @@ describe('multi-repo loop, --wait, --run, always refined (KDO-180)', () => {
     for (const l of m) expect(l.length).toBeLessThanOrEqual(300);
   });
 });
+
+
+describe('project mode: repo discovery, git -C, delivery gate (KDO-181)', () => {
+  const mr = ref('multi-repo.md');
+  const both = skill + '\n' + mr;
+  it('repo discovery on the own level incl. submodule exception, never upward', () => {
+    expect(mr).toMatch(/own level/i);
+    expect(mr).toMatch(/\.gitmodules/);
+    expect(mr).toMatch(/submodule/i);
+    expect(mr).toMatch(/never (walk|look|search)[^\n]*(up|parent)/i);
+    expect(skill).toMatch(/submodule/i);
+  });
+  it('project repo is a repo like any other: branch, review, merge — merge and verify only', () => {
+    expect(mr).toMatch(/project repo/i);
+    expect(mr).toMatch(/project repo[^\n]*(only )?merge[^\n]*(verif|check)/i);
+  });
+  it('branch rule: reuse an existing kando-loop/<run-id>, else cut from origin/<base> in every repo', () => {
+    expect(mr).toMatch(/already on `kando-loop\/<run-id>`[^\n]*(use|keep)[^\n]*without `?(git )?checkout -b/i);
+    expect(mr).toMatch(/origin\/<base>/);
+    expect(mr).toMatch(/main checkout/i);
+  });
+  it('git -C <repo> for every git command, also the project repo, never the start folder bare', () => {
+    expect(mr).toMatch(/git -C <repo>/);
+    expect(mr).toMatch(/project repo/i);
+    expect(mr).toMatch(/never a bare `?git/i);
+    expect(skill).toMatch(/git -C <repo>/);
+  });
+  it('symlink guard: files reached only through a symlink outside the list are never committed', () => {
+    expect(mr).toMatch(/symlink/i);
+    expect(mr).toMatch(/never commit/i);
+    expect(mr).toMatch(/human-needed/);
+  });
+  it('clean tree per repo at first touch, human-needed for that ticket, run continues', () => {
+    expect(mr).toMatch(/clean/i);
+    expect(mr).toMatch(/only that ticket[^\n]*human-needed|human-needed[^\n]*only that ticket/i);
+    expect(mr).toMatch(/run (goes|continues)|continue/i);
+  });
+  it('missing or unfilled delivery in a code repo: human-needed instead of shipped; only explicit "Nothing to deliver" ships', () => {
+    expect(mr).toMatch(/Nothing to deliver/);
+    expect(mr).toMatch(/delivery-unfilled/);
+    expect(mr).toMatch(/remove[^\n]*pending-ship/i);
+    expect(mr).toMatch(/not (move|moved)[^\n]*last column/i);
+    expect(mr).toMatch(/delivery[^\n]*not described/i);
+  });
+  it('the old "no delivery section -> merge and verify only" is gone', () => {
+    expect(both).not.toMatch(/No delivery section, or "nothing to deliver"/i);
+    expect(both).not.toMatch(/repos without one are merged and verified only/i);
+  });
+  it('start message: repos, project repo, unfilled delivery sections', () => {
+    expect(mr).toMatch(/run header/i);
+    expect(mr).toMatch(/which (one )?is the project repo|project repo is/i);
+    expect(mr).toMatch(/delivery[^\n]*(missing|not filled)/i);
+  });
+});

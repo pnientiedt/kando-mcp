@@ -23,7 +23,7 @@ Arguments: **targets** (board keys and/or `KEY-N` stories/subtasks) plus two opt
 
 **Role tags come from one file.** Read `.claude/kando.json` once; `tags` there names the roles (`refined`, `claude`, `humanNeeded`, `pendingShip`). Everywhere below, `refined` / `pending-ship` / `human-needed` / `claude` mean the names configured there (defaults as written).
 
-**Where you run.** The start folder is a repo (everything below as written), or a **project folder** holding several repos in worktrees. Read `multi-repo.md` at run start; from then on the loop branch, `<base>`, verification, delivery and flush are **per touched repo**, and the worker picks the repo(s) per ticket.
+**Where you run.** The start folder is a repo (everything below as written), or a **project folder** with repos in its direct subfolders (submodules excluded). Read `multi-repo.md` at run start (every git there is `git -C <repo>`); the loop branch, `<base>`, verification, delivery and flush are **per touched repo**.
 
 **Before the first ticket, compose the verification commands — once per run, per repo (at first touch).** Read `verify-commands.md` and follow it. Result: a `--watch` command (blocks, exits 0 green / 1 red) and/or a `--probe` command (queries, exits 0 / 1 / 2 pending). A local test suite is a watch, never a probe. They are armed once per FLUSH, not per ticket.
 
@@ -122,7 +122,7 @@ A **flush** is the only thing that ships: merge the loop branch into `<base>`, p
    git push origin HEAD:<base>                  # rejected? fetch, redo from the checkout
    ```
 
-   Record the **merge sha** (`git rev-parse HEAD`), then `git checkout kando-loop/<run-id>`. The local `<base>` in the main checkout is never changed. Then run the repo's **delivery** (`multi-repo.md`: the repo's `## Kando loop — delivery` section — e.g. version bump + tag; repos without one are merged and verified only).
+   Record the **merge sha** (`git rev-parse HEAD`), then `git checkout kando-loop/<run-id>`. The local `<base>` in the main checkout is never changed. Then run the repo's **delivery** (`multi-repo.md`: the repo's `## Kando loop — delivery` section — e.g. version bump + tag; a code repo without one is merged and verified, but its tickets get `human-needed`, not `shipped`).
 2. **Arm the waiter against the merge sha** and **end your turn**: `Monitor` with `persistent: true`, command `node .claude/hooks/kando-verify-wait.mjs` with the `--watch '<cmd>'` / `--probe '<cmd>'` you composed (substituting the merge sha and, for `gh run watch`, the run id). Each heartbeat re-invokes you; while `pending`, do nothing but stay visible — no deadline, by design.
 3. **Waiter exits `0` (green) — the batch has shipped.** For **each** ticket in the batch, you do the board writes: `update_ticket` to **remove `pending-ship`** (keep `claude` and the rest); `move_ticket` to the **last column**; `add_comment` opening with `shipped`, with the `<base>` commit URL (per repo) and the pipeline run URL. A ticket spanning several repos gets these writes only when **every** repo of it is green. Then per repo `git checkout kando-loop/<run-id> && git merge --ff-only origin/<base>` (after `git fetch`), clear the batch list, continue.
 4. **Waiter exits `1` (red)** → read `red-flush.md` and follow it.

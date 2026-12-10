@@ -15,6 +15,7 @@ import {
   mcpServerEntry,
   cleanupLegacy,
   gitWorkTreeRoot,
+  detectRepos,
   init,
   readInstalledVersion,
   compareVersions,
@@ -247,9 +248,11 @@ describe('init (integration)', () => {
     expect(existsSync(join(dir, '.claude', 'hooks', 'kando-workflow.mjs'))).toBe(true);
     expect(existsSync(join(dir, '.claude', 'hooks', 'kando-verify-wait.mjs'))).toBe(true);
 
-    const settings = JSON.parse(readFileSync(join(dir, '.claude', 'settings.local.json'), 'utf8'));
+    const settings = JSON.parse(readFileSync(join(dir, '.claude', 'settings.json'), 'utf8'));
     expect(settings.enabledMcpjsonServers).toContain('kando');
     expect(settings.hooks.UserPromptSubmit[0].hooks[0].command).toContain('kando-workflow.mjs');
+    expect(written.enabledMcpjsonServers).toBeUndefined();
+    expect(written.hooks).toBeUndefined();
 
     expect(readFileSync(join(dir, 'CLAUDE.md'), 'utf8')).toContain('deploy authorization');
     expect(readFileSync(join(dir, '.gitignore'), 'utf8')).toContain('.claude/settings.local.json');
@@ -264,6 +267,7 @@ describe('init (integration)', () => {
     expect(existsSync(join(dir, '.mcp.json'))).toBe(true);
     expect(existsSync(join(dir, '.claude', 'skills', 'kando', 'SKILL.md'))).toBe(true);
     expect(existsSync(join(dir, '.claude', 'settings.local.json'))).toBe(true);
+    expect(existsSync(join(dir, '.claude', 'settings.json'))).toBe(true);
     // Nothing to ignore when nothing tracks the directory.
     expect(existsSync(join(dir, '.gitignore'))).toBe(false);
   });
@@ -647,5 +651,156 @@ describe('ensureLoopAuthorization — project wording', () => {
     const b = ensureLoopAuthorization(a);
     expect(b).not.toContain('the repos of this project');
     expect((b.match(/deploy authorization/g) ?? []).length).toBe(1);
+  });
+});
+
+
+describe('detectRepos (KDO-181)', () => {
+  const t = (n: string) => mkdtempSync(join(tmpdir(), `kando-detect-${n}-`));
+  it('project folder without .git and two sub-repos: project mode, no project repo', () => {
+    const d = t('nogit');
+    mkdirSync(join(d, 'a', '.git'), { recursive: true });
+    mkdirSync(join(d, 'b', '.git'), { recursive: true });
+    mkdirSync(join(d, 'docs'));
+    expect(detectRepos(d)).toEqual({ ownRepo: false, subRepos: ['a', 'b'], project: true });
+  });
+  it('project folder with a .git directory and sub-repos: project mode WITH project repo', () => {
+    const d = t('git');
+    mkdirSync(join(d, '.git'));
+    mkdirSync(join(d, 'a', '.git'), { recursive: true });
+    expect(detectRepos(d)).toEqual({ ownRepo: true, subRepos: ['a'], project: true });
+  });
+  it('a worktree (.git file) with sub-repos: project mode with project repo', () => {
+    const d = t('wt');
+    writeFileSync(join(d, '.git'), 'gitdir: /x/.git/worktrees/y\n');
+    writeFileSync(
+      (mkdirSync(join(d, 'a'), { recursive: true }), join(d, 'a', '.git')),
+      'gitdir: /x/.git/worktrees/z\n',
+    );
+    expect(detectRepos(d)).toEqual({ ownRepo: true, subRepos: ['a'], project: true });
+  });
+  it('a submodule from .gitmodules is not a repo of the list and triggers no project mode', () => {
+    const d = t('sub');
+    mkdirSync(join(d, '.git'));
+    mkdirSync(join(d, 'vendor', 'lib'), { recursive: true });
+    writeFileSync(join(d, 'vendor', 'lib', '.git'), 'gitdir: ../../.git/modules/lib\n');
+    writeFileSync(join(d, '.gitmodules'), '[submodule "lib"]\n\tpath = vendor/lib\n\turl = x\n');
+    mkdirSync(join(d, 'sm'));
+    writeFileSync(join(d, 'sm', '.git'), 'gitdir: ../.git/modules/sm\n');
+    writeFileSync(join(d, '.gitmodules'), '[submodule "sm"]\n\tpath = sm\n\turl = x\n');
+    expect(detectRepos(d)).toEqual({ ownRepo: true, subRepos: [], project: false });
+  });
+  it('a folder below a repo without sub-repos behaves as today and never walks up', () => {
+    const root = t('up');
+    mkdirSync(join(root, '.git'));
+    mkdirSync(join(root, 'pkg'));
+    expect(detectRepos(join(root, 'pkg'))).toEqual({ ownRepo: false, subRepos: [], project: false });
+  });
+  it('a plain repo is not project mode', () => {
+    const d = t('plain');
+    mkdirSync(join(d, '.git'));
+    expect(detectRepos(d)).toEqual({ ownRepo: true, subRepos: [], project: false });
+  });
+});
+
+describe('init in a project folder with its own .git (KDO-181)', () => {
+  const t = (n: string) => mkdtempSync(join(tmpdir(), `kando-initp-${n}-`));
+  const tree = (d: string): string[] =>
+    readdirSync(d, { recursive: true, withFileTypes: false }).map(String).sort();
+  it('project wording, no delivery section, sub-repos untouched, report lists them', () => {
+    const d = t('a');
+    mkdirSync(join(d, '.git'));
+    mkdirSync(join(d, 'app', '.git'), { recursive: true });
+    mkdirSync(join(d, 'api', '.git'), { recursive: true });
+    mkdirSync(join(d, 'api', '.claude'));
+    writeFileSync(join(d, 'api', '.claude', 'kando.json'), JSON.stringify({ version: '0.16.0' }));
+    const before = { app: tree(join(d, 'app')), api: tree(join(d, 'api')) };
+    const report = init(d);
+    const md = readFileSync(join(d, 'CLAUDE.md'), 'utf8');
+    expect(md).toContain('the repos of this project');
+    expect(md).not.toContain('Kando loop — delivery');
+    expect({ app: tree(join(d, 'app')), api: tree(join(d, 'api')) }).toEqual(before);
+    const out = formatInitReport(report, { verbose: false });
+    expect(out).toContain('api (kando v0.16.0)');
+    expect(out).toContain('app (not installed)');
+    expect(out).toMatch(/run `?kando-mcp init`? in (each|those)/i);
+  });
+});
+
+describe('init delivery stub in a single repo (KDO-181)', () => {
+  const t = (n: string) => mkdtempSync(join(tmpdir(), `kando-initd-${n}-`));
+  it('the stub carries the not-filled-in marker', () => {
+    const d = t('m');
+    mkdirSync(join(d, '.git'));
+    init(d);
+    expect(readFileSync(join(d, 'CLAUDE.md'), 'utf8')).toContain('<!-- kando:delivery-unfilled');
+  });
+  it('points to an existing Release & Deploy heading and the report says please check', () => {
+    const d = t('h');
+    mkdirSync(join(d, '.git'));
+    writeFileSync(join(d, 'CLAUDE.md'), '# R\n\n## Release & Deploy\n\nTag it.\n');
+    const report = init(d);
+    const md = readFileSync(join(d, 'CLAUDE.md'), 'utf8');
+    const stub = md.slice(md.indexOf('## Kando loop — delivery'));
+    expect(stub).toContain('Release & Deploy');
+    expect(stub).toContain('<!-- kando:delivery-unfilled');
+    expect(formatInitReport(report, { verbose: false })).toMatch(/please check[^\n]*Release & Deploy/);
+  });
+  it('an existing delivery section stays byte for byte', () => {
+    const d = t('b');
+    mkdirSync(join(d, '.git'));
+    const own = '# R\n\n## Kando loop — delivery\n\nNothing to deliver.\n\n## Other\n\nx\n';
+    writeFileSync(join(d, 'CLAUDE.md'), own);
+    init(d);
+    const md = readFileSync(join(d, 'CLAUDE.md'), 'utf8');
+    expect(md).toContain('## Kando loop — delivery\n\nNothing to deliver.\n\n## Other\n\nx\n');
+    expect(md).not.toContain('delivery-unfilled');
+  });
+});
+
+describe('init settings split (KDO-181)', () => {
+  const t = (n: string) => mkdtempSync(join(tmpdir(), `kando-inits-${n}-`));
+  const j = (p: string) => JSON.parse(readFileSync(p, 'utf8'));
+  it('hook + enabledMcpjsonServers go to settings.json, permissions stay local', () => {
+    const d = t('s');
+    init(d);
+    const shared = j(join(d, '.claude', 'settings.json'));
+    const local = j(join(d, '.claude', 'settings.local.json'));
+    expect(shared.enabledMcpjsonServers).toEqual(['kando']);
+    expect(shared.hooks.UserPromptSubmit[0].hooks[0].command).toContain('kando-workflow.mjs');
+    expect(shared.permissions).toBeUndefined();
+    expect(local.permissions.allow).toContain('mcp__kando__update_ticket');
+  });
+  it('migrates old local entries and registers the hook exactly once; idempotent', () => {
+    const d = t('mig');
+    mkdirSync(join(d, '.claude'));
+    writeFileSync(
+      join(d, '.claude', 'settings.local.json'),
+      JSON.stringify({
+        enabledMcpjsonServers: ['kando', 'other'],
+        hooks: {
+          UserPromptSubmit: [
+            { hooks: [{ type: 'command', command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/kando-workflow.mjs"' }] },
+            { hooks: [{ type: 'command', command: 'echo mine' }] },
+          ],
+        },
+        permissions: { allow: ['Bash(ls)'] },
+      }),
+    );
+    init(d);
+    const local = j(join(d, '.claude', 'settings.local.json'));
+    expect(local.enabledMcpjsonServers).toEqual(['other']);
+    expect(JSON.stringify(local.hooks)).not.toContain('kando-workflow');
+    expect(JSON.stringify(local.hooks)).toContain('echo mine');
+    expect(local.permissions.allow).toContain('Bash(ls)');
+    const shared = j(join(d, '.claude', 'settings.json'));
+    const count = (JSON.stringify(shared.hooks) + JSON.stringify(local.hooks)).split('kando-workflow').length - 1;
+    expect(count).toBe(1);
+    const a = readFileSync(join(d, '.claude', 'settings.json'), 'utf8');
+    const b = readFileSync(join(d, '.claude', 'settings.local.json'), 'utf8');
+    const second = init(d);
+    expect(readFileSync(join(d, '.claude', 'settings.json'), 'utf8')).toBe(a);
+    expect(readFileSync(join(d, '.claude', 'settings.local.json'), 'utf8')).toBe(b);
+    expect(second.changes.every((c) => c.status === 'unchanged')).toBe(true);
   });
 });
