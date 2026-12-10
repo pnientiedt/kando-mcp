@@ -16,7 +16,7 @@ The flow, end to end:
    pushed, on `origin`. Merged branches are litter; this is the same rule the loop skill
    applies to its own `kando-loop/*` branches.
 2. **`npm test` and `npm run typecheck` green first.** The publish workflow runs them
-   again on three OSes, but finding it there costs a burnt tag.
+   again on Linux and Windows, but finding it there costs a burnt tag.
 3. **`npm version patch|minor -m "chore: release v%s"`** on `main`. It bumps
    `package.json` + `package-lock.json`, makes the `chore: release vX.Y.Z` commit, and
    creates the tag in one step — do not hand-roll those three.
@@ -29,7 +29,7 @@ The flow, end to end:
    until that is green.
 
 **The tag push is the irreversible act.** It fires `.github/workflows/publish.yml`, which
-runs typecheck/test/build on ubuntu + windows + macOS and then `npm publish` — public,
+runs typecheck/test/build on ubuntu + windows and then `npm publish` — public,
 and not meaningfully undoable. Get the human's go-ahead before pushing a tag, and confirm
 the version number with them rather than assuming patch. Everything before the tag push
 is local and cheap to redo; nothing after it is.

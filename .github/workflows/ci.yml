@@ -36,8 +36,8 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  # macOS on demand (Actions → ci → "Run workflow"). Releases get it
-  # automatically: `publish.yml` gates publishing on all three OSes.
+  # macOS on demand only (Actions → ci → "Run workflow"). Releases do NOT run
+  # it: `publish.yml` gates on Linux + Windows (see the note there).
   cross-platform:
     if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
