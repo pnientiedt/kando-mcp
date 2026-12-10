@@ -49,7 +49,7 @@ Until this is filled in, the loop merges and verifies with the repo's own tests,
 export function findDeployHeading(text: string): string | null {
   for (const line of (text ?? '').split('\n')) {
     const m = /^#{1,6}\s+(.*)$/.exec(line);
-    if (m && /deploy|release/i.test(m[1]) && !line.includes(DELIVERY_MARKER)) return line.trim();
+    if (m && /deploy|release/i.test(m[1]) && !line.includes(DELIVERY_MARKER) && !line.includes(LOOP_AUTH_MARKER)) return line.trim();
   }
   return null;
 }
@@ -443,6 +443,8 @@ export function detectRepos(dir: string): { ownRepo: boolean; subRepos: string[]
   const root = resolve(dir);
   const subs = submodulePaths(root);
   const subRepos = readdirSync(root, { withFileTypes: true })
+    // Symlinked subfolders are skipped on purpose: a symlink is not a repo of this
+    // folder (it points at a checkout elsewhere), which is what the loop's symlink guard protects.
     .filter((e) => e.isDirectory() && !e.name.startsWith('.') && !subs.has(e.name) && existsSync(join(root, e.name, '.git')))
     .map((e) => e.name)
     .sort();
@@ -570,7 +572,7 @@ export function init(targetDir: string, opts: { force?: boolean } = {}): InitRep
     changes,
     inGitRepo: gitWorkTreeRoot(target) !== null,
     ...(projectRepos ? { projectRepos } : {}),
-    ...(unfilled ? { deliveryUnfilled: { heading: findDeployHeading(claudeMd.slice(0, claudeMd.indexOf(DELIVERY_MARKER))) } } : {}),
+    ...(unfilled ? { deliveryUnfilled: { heading: findDeployHeading(claudeMd) } } : {}),
   };
 }
 

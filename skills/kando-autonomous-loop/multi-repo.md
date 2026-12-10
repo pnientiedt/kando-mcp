@@ -9,10 +9,10 @@ Look at the starting folder's **own level** only — never walk up to a parent f
 - The repos are the starting folder itself, if it has a `.git` (a directory, or the file of a linked worktree), plus its **direct** subfolders with a `.git`. All are peers.
 - **Submodules do not count.** A subfolder listed as a submodule in the starting folder's `.gitmodules` is not a repo of the list and does not make a project.
 - **Project mode** = at least one such subfolder exists. The **project repo** is then the starting folder's own repo, if it has one. A project folder with a `.git` is still a project folder.
-- **No subfolder repos**: the starting folder is itself a repo and everything works as before — one repo, one loop branch, one `<base>`. Nothing in this file applies beyond that.
+- **No subfolder repos**: the starting folder is itself a repo and everything works as before — one repo, one loop branch, one `<base>`. Nothing in this file applies beyond that — except the **delivery gate** (see Delivery), which holds for a single repo too.
 - The folder itself needs no `.git`. `kando-mcp init` accepts a project folder.
 
-**Every git command in project mode is `git -C <repo> …`**, with `<repo>` always taken from the repo list — also for the project repo, i.e. `git -C <start folder> …`. Never a bare `git` without `-C`, never the start folder implicitly: a bare `git` lands in the project repo and the code ends up in no branch.
+**Every git command in project mode is `git -C <repo> …`** (the bare `git` snippets in SKILL.md's flush read as `git -C <repo>` there), with `<repo>` always taken from the repo list — also for the project repo, i.e. `git -C <start folder> …`. Never a bare `git` without `-C`, never the start folder implicitly: a bare `git` lands in the project repo and the code ends up in no branch.
 
 **Start message.** Once, in the run header / start output, report: the repos found and which one is the project repo; and every code repo whose delivery section is missing or not filled in (see Delivery).
 

@@ -673,10 +673,8 @@ describe('detectRepos (KDO-181)', () => {
   it('a worktree (.git file) with sub-repos: project mode with project repo', () => {
     const d = t('wt');
     writeFileSync(join(d, '.git'), 'gitdir: /x/.git/worktrees/y\n');
-    writeFileSync(
-      (mkdirSync(join(d, 'a'), { recursive: true }), join(d, 'a', '.git')),
-      'gitdir: /x/.git/worktrees/z\n',
-    );
+    mkdirSync(join(d, 'a'), { recursive: true });
+    writeFileSync(join(d, 'a', '.git'), 'gitdir: /x/.git/worktrees/z\n');
     expect(detectRepos(d)).toEqual({ ownRepo: true, subRepos: ['a'], project: true });
   });
   it('a submodule from .gitmodules is not a repo of the list and triggers no project mode', () => {
@@ -684,10 +682,9 @@ describe('detectRepos (KDO-181)', () => {
     mkdirSync(join(d, '.git'));
     mkdirSync(join(d, 'vendor', 'lib'), { recursive: true });
     writeFileSync(join(d, 'vendor', 'lib', '.git'), 'gitdir: ../../.git/modules/lib\n');
-    writeFileSync(join(d, '.gitmodules'), '[submodule "lib"]\n\tpath = vendor/lib\n\turl = x\n');
     mkdirSync(join(d, 'sm'));
     writeFileSync(join(d, 'sm', '.git'), 'gitdir: ../.git/modules/sm\n');
-    writeFileSync(join(d, '.gitmodules'), '[submodule "sm"]\n\tpath = sm\n\turl = x\n');
+    writeFileSync(join(d, '.gitmodules'), '[submodule "sm"]\n\tpath = sm\n\turl = x\n[submodule "lib"]\n\tpath = vendor/lib\n\turl = x\n');
     expect(detectRepos(d)).toEqual({ ownRepo: true, subRepos: [], project: false });
   });
   it('a folder below a repo without sub-repos behaves as today and never walks up', () => {
@@ -729,6 +726,23 @@ describe('init in a project folder with its own .git (KDO-181)', () => {
 
 describe('init delivery stub in a single repo (KDO-181)', () => {
   const t = (n: string) => mkdtempSync(join(tmpdir(), `kando-initd-${n}-`));
+  it('a plain repo with only init\'s own sections gets the plain stub and no "please check"', () => {
+    const d = t('plain');
+    mkdirSync(join(d, '.git'));
+    const report = init(d);
+    const md = readFileSync(join(d, 'CLAUDE.md'), 'utf8');
+    expect(md).not.toContain('already describes its deploy');
+    expect(formatInitReport(report, { verbose: false })).not.toContain('please check');
+    expect(formatInitReport(report, { verbose: false })).toContain('is a stub');
+  });
+  it('a project folder WITHOUT .git: project wording, no delivery stub', () => {
+    const d = t('nogit');
+    mkdirSync(join(d, 'app', '.git'), { recursive: true });
+    init(d);
+    const md = readFileSync(join(d, 'CLAUDE.md'), 'utf8');
+    expect(md).toContain('the repos of this project');
+    expect(md).not.toContain('Kando loop — delivery');
+  });
   it('the stub carries the not-filled-in marker', () => {
     const d = t('m');
     mkdirSync(join(d, '.git'));
