@@ -346,3 +346,52 @@ describe('multi-repo loop, --wait, --run, always refined (KDO-180)', () => {
     for (const l of m) expect(l.length).toBeLessThanOrEqual(300);
   });
 });
+
+
+describe('project mode: repo discovery, git -C, delivery gate (KDO-181)', () => {
+  const mr = ref('multi-repo.md');
+  it('repo discovery on the own level incl. submodule exception, never upward', () => {
+    expect(mr).toMatch(/\*\*own level\*\* only/);
+    expect(mr).toMatch(/Submodules do not count/);
+    expect(mr).toMatch(/never walk up/i);
+    expect(skill).toMatch(/submodules excluded/i);
+  });
+  it('project repo: branch, review, merge like any other, but only merged and verified', () => {
+    expect(mr).toMatch(/\*\*project repo\*\*/);
+    expect(mr).toMatch(/The project repo\*\* has no delivery section[^\n]*only merged and verified/);
+  });
+  it('branch rule: reuse an existing kando-loop/<run-id>, else cut from origin/<base> in every repo', () => {
+    expect(mr).toMatch(/already on `kando-loop\/<run-id>`[^\n]*without `git checkout -b`/);
+    expect(mr).toMatch(/cut `kando-loop\/<run-id>` from `origin\/<base>` — in every repo of the list, including the main checkout and the project repo/);
+  });
+  it('git -C <repo> for every git command, also the project repo, never a bare git', () => {
+    expect(mr).toMatch(/Every git command in project mode is `git -C <repo>/);
+    expect(mr).toMatch(/also for the project repo, i\.e\. `git -C <start folder>/);
+    expect(mr).toMatch(/Never a bare `git` without `-C`/);
+    expect(mr).toMatch(/bare `git` snippets in SKILL\.md's flush read as `git -C <repo>`/);
+    expect(skill).toMatch(/every git there is `git -C <repo>`/);
+  });
+  it('symlink guard: files reached only through a symlink outside the list are never committed', () => {
+    expect(mr).toMatch(/\*\*Symlink guard:\*\*[^\n]*never commit it[^\n]*human-needed/);
+  });
+  it('clean tree per repo at first touch, human-needed only for that ticket, run continues', () => {
+    expect(mr).toMatch(/\*\*Clean tree\*\*: check it per repo, at first touch[^\n]*only that ticket\*\* `human-needed`[^\n]*the run continues/);
+  });
+  it('delivery gate: unfilled/missing -> human-needed instead of shipped; only explicit "Nothing to deliver" ships; in SKILL.md too', () => {
+    expect(mr).toMatch(/delivery-unfilled/);
+    expect(mr).toMatch(/\*\*remove `pending-ship`\*\*[^\n]*`human-needed`[^\n]*delivery in `<repo>` not described/);
+    expect(mr).toMatch(/Do not move the ticket to the last column, and never mark it `shipped`/);
+    expect(mr).toMatch(/Only an explicit "Nothing to deliver" lets it ship/);
+    expect(mr).toMatch(/except the \*\*delivery gate\*\*[^\n]*single repo too/);
+    expect(skill).toMatch(/Gate, single repo too[^\n]*delivery-unfilled[^\n]*remove `pending-ship`[^\n]*`human-needed`[^\n]*do not move to the last column[^\n]*only an explicit "Nothing to deliver" allows `shipped`/);
+  });
+  it('the old "no delivery section -> merge and verify only" is gone', () => {
+    const both = skill + '\n' + mr;
+    expect(both).not.toMatch(/No delivery section, or "nothing to deliver"/i);
+    expect(both).not.toMatch(/repos without one are merged and verified only/i);
+    expect(both).not.toMatch(/a code repo without one is merged and verified, but/i);
+  });
+  it('start message: repos, which is the project repo, delivery sections missing or unfilled', () => {
+    expect(mr).toMatch(/\*\*Start message\.\*\*[^\n]*the repos found and which one is the project repo[^\n]*delivery section is missing or not filled in/);
+  });
+});

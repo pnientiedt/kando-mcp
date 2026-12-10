@@ -26,7 +26,16 @@ const LOOP_AUTH_BLOCK_PROJECT = `${LOOP_AUTH_MARKER}
 The \`/kando-loop\` command runs an autonomous work loop from this project folder. It **spawns worker and reviewer subagents** (the Agent/Task tool) and lets them **commit and push to a \`kando-loop/*\` branch** in the repos of this project, and lets the loop **merge that branch to each touched repo's base branch — whatever it is called (\`main\`, \`master\`, …) — and trigger that repo's delivery** once a batch of tickets is worth shipping — that is its intended, sanctioned flow. The coordinator, not a worker, is what touches a base branch. Do not gate the loop's subagent dispatch, its branch pushes, or its deploys behind asking. (Added by the Kando MCP installer so /kando-loop runs under auto mode; delete this section to withdraw the authorization.)`;
 
 const DELIVERY_MARKER = '## Kando loop — delivery';
+/**
+ * The "not filled in" mark of the stub (KDO-181). The loop looks for it: a repo whose
+ * delivery section still carries it (or has no section) is merged and verified, but its
+ * tickets are NOT shipped — they get human-needed instead. Whoever fills the section in
+ * removes this line.
+ */
+export const DELIVERY_UNFILLED_MARK = '<!-- kando:delivery-unfilled — remove this line once the section below is filled in -->';
 const DELIVERY_BLOCK = `${DELIVERY_MARKER}
+
+${DELIVERY_UNFILLED_MARK}
 
 The autonomous loop always delivers after merging a batch to this repo's base branch; this section says what that means HERE. Replace this text with a few lines the loop can follow, for example:
 
@@ -34,14 +43,34 @@ The autonomous loop always delivers after merging a batch to this repo's base br
 - "Bump the version (\`npm version patch\`), push the branch and the tag, wait for the publish workflow."
 - "Nothing to deliver — merge and verify with \`npm test\`."
 
-Until this is filled in, the loop merges and verifies with the repo's own tests.`;
+Until this is filled in, the loop merges and verifies with the repo's own tests, but does not mark tickets shipped.`;
 
-/** Add the delivery-section stub unless the repo already has the section (human text is never touched). */
+/** A heading in `text` that looks like a deploy/release description (other than our own section). */
+export function findDeployHeading(text: string): string | null {
+  for (const line of (text ?? '').split('\n')) {
+    const m = /^#{1,6}\s+(.*)$/.exec(line);
+    if (m && /deploy|release/i.test(m[1]) && !line.includes(DELIVERY_MARKER) && !line.includes(LOOP_AUTH_MARKER)) return line.trim();
+  }
+  return null;
+}
+
+/**
+ * Add the delivery-section stub unless the repo already has the section (human text is
+ * never touched, not even a byte). With an existing deploy/release heading the stub
+ * points at it but stays marked as unfilled.
+ */
 export function ensureDeliverySection(text: string): string {
   const src = text ?? '';
   if (src.includes(DELIVERY_MARKER)) return src;
+  const heading = findDeployHeading(src);
+  const block = heading
+    ? DELIVERY_BLOCK.replace(
+        '\n\nThe autonomous loop',
+        `\n\nThis repo already describes its deploy under "${heading.replace(/^#+\s*/, '')}" — see there, then replace this stub with what the loop should do (or "Nothing to deliver").\n\nThe autonomous loop`,
+      )
+    : DELIVERY_BLOCK;
   const base = src.trimEnd();
-  return (base ? base + '\n\n' : '') + DELIVERY_BLOCK + '\n';
+  return (base ? base + '\n\n' : '') + block + '\n';
 }
 
 /**
@@ -138,6 +167,10 @@ export type InitReport = {
   changes: InitChange[];
   /** True when the target sits inside a git work tree (drives the commit hint). */
   inGitRepo?: boolean;
+  /** Project mode (KDO-181): the code repos found in direct subfolders, with their installed kando version. */
+  projectRepos?: { name: string; version: string | null }[];
+  /** Single-repo delivery stub still unfilled: the deploy heading it points at, or null. */
+  deliveryUnfilled?: { heading: string | null };
 };
 
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
@@ -240,6 +273,19 @@ export function formatInitReport(report: InitReport, opts: { verbose?: boolean }
       );
     }
   } else lines.push('✓ Already up to date — nothing changed.');
+  if (report.projectRepos?.length) {
+    lines.push('Code repos in this project folder (init writes nothing into them):');
+    for (const r of report.projectRepos) lines.push(`  ${r.name} (${r.version ? `kando v${r.version}` : 'not installed'})`);
+    lines.push('Run `kando-mcp init` in each of them if you use those repos without the suite.');
+  }
+  if (report.deliveryUnfilled) {
+    const h = report.deliveryUnfilled.heading;
+    lines.push(
+      h
+        ? `Delivery: please check — CLAUDE.md has "${h.replace(/^#+\s*/, '')}"; the stub points there. Fill in "## Kando loop — delivery" and remove its unfilled mark, or tickets are never marked shipped.`
+        : 'Delivery: "## Kando loop — delivery" in CLAUDE.md is a stub — fill it in and remove its unfilled mark, or tickets are never marked shipped.',
+    );
+  }
   return lines.join('\n');
 }
 
@@ -305,6 +351,35 @@ export function ensureWorkflowHook(settings: any, command: string): any {
   return out;
 }
 
+/**
+ * Strip what init now writes to the versioned settings.json out of the personal
+ * settings.local.json: the kando MCP approval and the kando workflow hook. Other
+ * entries (and other keys) stay; emptied containers are removed.
+ */
+export function removeKandoFromLocal(settings: any): any {
+  const out = settings && typeof settings === 'object' ? { ...settings } : {};
+  if (Array.isArray(out.enabledMcpjsonServers)) {
+    out.enabledMcpjsonServers = out.enabledMcpjsonServers.filter((s: string) => s !== 'kando');
+    if (out.enabledMcpjsonServers.length === 0) delete out.enabledMcpjsonServers;
+  }
+  if (Array.isArray(out.disabledMcpjsonServers)) {
+    out.disabledMcpjsonServers = out.disabledMcpjsonServers.filter((s: string) => s !== 'kando');
+    if (out.disabledMcpjsonServers.length === 0) delete out.disabledMcpjsonServers;
+  }
+  if (out.hooks && Array.isArray(out.hooks.UserPromptSubmit)) {
+    const list = out.hooks.UserPromptSubmit.map((e: any) => ({
+      ...e,
+      hooks: (e.hooks ?? []).filter((h: any) => !String(h.command ?? '').includes('kando-workflow')),
+    })).filter((e: any) => e.hooks.length > 0);
+    const hooks = { ...out.hooks };
+    if (list.length) hooks.UserPromptSubmit = list;
+    else delete hooks.UserPromptSubmit;
+    if (Object.keys(hooks).length) out.hooks = hooks;
+    else delete out.hooks;
+  }
+  return out;
+}
+
 /** The `.mcp.json` server entry: `npx -y kando-mcp serve`, wrapped in `cmd /c` on Windows. */
 export function mcpServerEntry(
   platform: NodeJS.Platform = process.platform,
@@ -346,6 +421,34 @@ export function gitWorkTreeRoot(dir: string): string | null {
     if (parent === cur) return null; // filesystem root
     cur = parent;
   }
+}
+
+/** Direct subfolder names of `dir` that are submodules per `dir/.gitmodules`. */
+function submodulePaths(dir: string): Set<string> {
+  const out = new Set<string>();
+  for (const m of readText(join(dir, '.gitmodules')).matchAll(/^\s*path\s*=\s*(.+?)\s*$/gm)) {
+    out.add(m[1].replace(/\\/g, '/').replace(/\/+$/, ''));
+  }
+  return out;
+}
+
+/**
+ * Which repos does `dir` hold? (KDO-181) Looks at `dir`'s OWN level only and never
+ * walks up: `ownRepo` = `dir` has a `.git` (directory or worktree file); `subRepos` =
+ * direct subfolders with a `.git`, minus submodules listed in `dir/.gitmodules`.
+ * `project` = at least one subfolder repo. Whether `dir` is itself a repo does not
+ * matter for the mode — a project folder with a project repo is still a project folder.
+ */
+export function detectRepos(dir: string): { ownRepo: boolean; subRepos: string[]; project: boolean } {
+  const root = resolve(dir);
+  const subs = submodulePaths(root);
+  const subRepos = readdirSync(root, { withFileTypes: true })
+    // Symlinked subfolders are skipped on purpose: a symlink is not a repo of this
+    // folder (it points at a checkout elsewhere), which is what the loop's symlink guard protects.
+    .filter((e) => e.isDirectory() && !e.name.startsWith('.') && !subs.has(e.name) && existsSync(join(root, e.name, '.git')))
+    .map((e) => e.name)
+    .sort();
+  return { ownRepo: existsSync(join(root, '.git')), subRepos, project: subRepos.length > 0 };
 }
 
 /**
@@ -405,20 +508,41 @@ export function init(targetDir: string, opts: { force?: boolean } = {}): InitRep
   // verified; Windows hook-shell expansion is the A15 real-Windows decision point.
   const hookCmd = `node "$CLAUDE_PROJECT_DIR/.claude/hooks/kando-workflow.mjs"`;
 
-  // 4) settings.local.json — approve the server + register the hook
+  // 4) settings. The hook registration and the MCP approval go in the VERSIONED
+  // `.claude/settings.json` so they travel with the repo; `settings.local.json`
+  // (personal, gitignored) keeps only the loop's tool permissions.
+  // Claude Code's settings reference lists `enabledMcpjsonServers` with scope "Any
+  // file" (user, project, local, managed), so the project `settings.json` is honored
+  // (checked KDO-181 against code.claude.com/docs/en/settings-reference).
+  const sharedPath = join(target, '.claude', 'settings.json');
+  let shared = enableMcpServer(readJson(sharedPath), 'kando');
+  shared = ensureWorkflowHook(shared, hookCmd);
+  track(sharedPath, JSON.stringify(shared, null, 2) + '\n');
+
   const settingsPath = join(target, '.claude', 'settings.local.json');
-  let settings = enableMcpServer(readJson(settingsPath), 'kando');
-  settings = ensureWorkflowHook(settings, hookCmd);
+  // Migration: older installs put those two entries here; drop them so the hook
+  // does not run twice (settings merge across files).
+  let settings = removeKandoFromLocal(readJson(settingsPath));
   settings = ensureToolPermissions(settings, LOOP_TOOL_PERMISSIONS);
   track(settingsPath, JSON.stringify(settings, null, 2) + '\n');
 
-  // 5) CLAUDE.md loop-auth
+  // 5) CLAUDE.md loop-auth. PROJECT MODE = at least one direct subfolder is a repo
+  // (KDO-181), whether or not the folder has a `.git` of its own; the project repo
+  // is just another repo and gets no delivery section. init writes only into its
+  // own target, never into the code repos.
   const claudeMdPath = join(target, 'CLAUDE.md');
-  // A folder with no git work tree is a PROJECT folder holding several repos.
+  const layout = detectRepos(target);
   const isRepo = gitWorkTreeRoot(target) !== null;
-  let claudeMd = ensureLoopAuthorization(readText(claudeMdPath), { project: !isRepo });
-  if (isRepo) claudeMd = ensureDeliverySection(claudeMd);
+  let claudeMd = ensureLoopAuthorization(readText(claudeMdPath), { project: layout.project });
+  if (isRepo && !layout.project) claudeMd = ensureDeliverySection(claudeMd);
   track(claudeMdPath, claudeMd);
+  const unfilled = isRepo && !layout.project && claudeMd.includes(DELIVERY_UNFILLED_MARK);
+  const projectRepos = layout.project
+    ? layout.subRepos.map((name) => {
+        const v = readInstalledVersion(join(target, name));
+        return { name, version: v.kind === 'installed' ? v.version : null };
+      })
+    : undefined;
 
   // 6) .gitignore — ignore the personal settings file, but only where git is
   // watching. Outside a work tree there is nothing to ignore, and writing a
@@ -441,7 +565,15 @@ export function init(targetDir: string, opts: { force?: boolean } = {}): InitRep
     JSON.stringify({ version: current, tags: loadTags(target) }, null, 2) + '\n',
   );
 
-  return { previous, current, target, changes, inGitRepo: gitWorkTreeRoot(target) !== null };
+  return {
+    previous,
+    current,
+    target,
+    changes,
+    inGitRepo: gitWorkTreeRoot(target) !== null,
+    ...(projectRepos ? { projectRepos } : {}),
+    ...(unfilled ? { deliveryUnfilled: { heading: findDeployHeading(claudeMd) } } : {}),
+  };
 }
 
 /**
