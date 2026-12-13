@@ -30,8 +30,8 @@ The flow, end to end:
 
 **The tag push is the irreversible act.** It fires `.github/workflows/publish.yml`, which
 runs typecheck/test/build on ubuntu + windows and then `npm publish` — public,
-and not meaningfully undoable. Get the human's go-ahead before pushing a tag, and confirm
-the version number with them rather than assuming patch. Everything before the tag push
+and not meaningfully undoable. The loop may release (version, tag, npm publish) without
+asking (decided 2026-12-13, see the project CLAUDE.md). Everything before the tag push
 is local and cheap to redo; nothing after it is.
 
 **`files` in `package.json` is what actually ships** — `dist`, `skills`, `agents`,
