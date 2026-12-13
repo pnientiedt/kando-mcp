@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import { loadTags } from './tags.js';
 
 const LOOP_AUTH_MARKER = '## Kando autonomous loop — deploy authorization';
@@ -171,6 +172,8 @@ export type InitReport = {
   projectRepos?: { name: string; version: string | null }[];
   /** Single-repo delivery stub still unfilled: the deploy heading it points at, or null. */
   deliveryUnfilled?: { heading: string | null };
+  /** KDO-183: git ignores the hook files while settings.json is versioned; the hook went to settings.local.json. */
+  hookIgnored?: { exception: string };
 };
 
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
@@ -242,6 +245,21 @@ export function copyTree(srcDir: string, destDir: string): { path: string; statu
 }
 
 /** Human-readable report of what `init` did. Pure. */
+/**
+ * KDO-183: does git ignore the files init writes under `.claude/hooks/` while
+ * `.claude/settings.json` stays versionable? Then a hook entry in settings.json
+ * would point at a script a fresh clone does not have. Uses `git check-ignore`;
+ * any failure (no git binary, not a real repo) counts as "not ignored".
+ */
+export function hookFilesIgnored(target: string): boolean {
+  if (!gitWorkTreeRoot(target)) return false;
+  const ignored = (p: string): boolean => {
+    const r = spawnSync('git', ['check-ignore', '-q', '--no-index', p], { cwd: target, stdio: 'ignore' });
+    return r.status === 0;
+  };
+  return ignored('.claude/hooks/kando-workflow.mjs') && !ignored('.claude/settings.json');
+}
+
 export function formatInitReport(report: InitReport, opts: { verbose?: boolean } = {}): string {
   const { previous, current, changes } = report;
   const lines = [`kando-mcp init v${current} → ${report.target}`];
@@ -273,6 +291,12 @@ export function formatInitReport(report: InitReport, opts: { verbose?: boolean }
       );
     }
   } else lines.push('✓ Already up to date — nothing changed.');
+  if (report.hookIgnored) {
+    lines.push(
+      `Hook: git ignores .claude/hooks/, so the workflow hook was registered in .claude/settings.local.json (not versioned) instead of settings.json.`,
+      `To share it with the repo, add this exception to your .gitignore (init does not change it): ${report.hookIgnored.exception}`,
+    );
+  }
   if (report.projectRepos?.length) {
     lines.push('Code repos in this project folder (init writes nothing into them):');
     for (const r of report.projectRepos) lines.push(`  ${r.name} (${r.version ? `kando v${r.version}` : 'not installed'})`);
@@ -516,7 +540,8 @@ export function init(targetDir: string, opts: { force?: boolean } = {}): InitRep
   // (checked KDO-181 against code.claude.com/docs/en/settings-reference).
   const sharedPath = join(target, '.claude', 'settings.json');
   let shared = enableMcpServer(readJson(sharedPath), 'kando');
-  shared = ensureWorkflowHook(shared, hookCmd);
+  const hookIgnored = hookFilesIgnored(target);
+  if (!hookIgnored) shared = ensureWorkflowHook(shared, hookCmd);
   track(sharedPath, JSON.stringify(shared, null, 2) + '\n');
 
   const settingsPath = join(target, '.claude', 'settings.local.json');
@@ -524,6 +549,7 @@ export function init(targetDir: string, opts: { force?: boolean } = {}): InitRep
   // does not run twice (settings merge across files).
   let settings = removeKandoFromLocal(readJson(settingsPath));
   settings = ensureToolPermissions(settings, LOOP_TOOL_PERMISSIONS);
+  if (hookIgnored) settings = ensureWorkflowHook(settings, hookCmd);
   track(settingsPath, JSON.stringify(settings, null, 2) + '\n');
 
   // 5) CLAUDE.md loop-auth. PROJECT MODE = at least one direct subfolder is a repo
@@ -572,6 +598,7 @@ export function init(targetDir: string, opts: { force?: boolean } = {}): InitRep
     changes,
     inGitRepo: gitWorkTreeRoot(target) !== null,
     ...(projectRepos ? { projectRepos } : {}),
+    ...(hookIgnored ? { hookIgnored: { exception: '!.claude/hooks/' } } : {}),
     ...(unfilled ? { deliveryUnfilled: { heading: findDeployHeading(claudeMd) } } : {}),
   };
 }

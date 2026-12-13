@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -816,5 +817,41 @@ describe('init settings split (KDO-181)', () => {
     expect(readFileSync(join(d, '.claude', 'settings.json'), 'utf8')).toBe(a);
     expect(readFileSync(join(d, '.claude', 'settings.local.json'), 'utf8')).toBe(b);
     expect(second.changes.every((c) => c.status === 'unchanged')).toBe(true);
+  });
+});
+
+describe('init: ignored hook files (KDO-183)', () => {
+  const j = (p: string) => JSON.parse(readFileSync(p, 'utf8'));
+  const realRepo = (ignore?: string) => {
+    const d = mkdtempSync(join(tmpdir(), 'kando-init183-'));
+    execFileSync('git', ['init', '-q'], { cwd: d });
+    if (ignore !== undefined) writeFileSync(join(d, '.gitignore'), ignore);
+    return d;
+  };
+
+  it('puts the hook into settings.local.json and names the gitignore exception when .claude/* is ignored', () => {
+    const d = realRepo('.claude/*\n!.claude/settings.json\n');
+    const report = init(d);
+    const shared = j(join(d, '.claude', 'settings.json'));
+    const local = j(join(d, '.claude', 'settings.local.json'));
+    expect(JSON.stringify(shared.hooks ?? {})).not.toContain('kando-workflow');
+    expect(JSON.stringify(local.hooks)).toContain('kando-workflow.mjs');
+    expect(formatInitReport(report)).toContain('!.claude/hooks/');
+    expect(readFileSync(join(d, '.gitignore'), 'utf8')).not.toContain('!.claude/hooks');
+  });
+
+  it('keeps the hook in settings.json when nothing is ignored', () => {
+    const d = realRepo();
+    const report = init(d);
+    expect(JSON.stringify(j(join(d, '.claude', 'settings.json')).hooks)).toContain('kando-workflow.mjs');
+    expect(JSON.stringify(j(join(d, '.claude', 'settings.local.json')).hooks ?? {})).not.toContain('kando-workflow');
+    expect(formatInitReport(report)).not.toContain('!.claude/hooks/');
+  });
+
+  it("keeps today's behaviour outside a git repo", () => {
+    const d = mkdtempSync(join(tmpdir(), 'kando-init183-nogit-'));
+    const report = init(d);
+    expect(JSON.stringify(j(join(d, '.claude', 'settings.json')).hooks)).toContain('kando-workflow.mjs');
+    expect(formatInitReport(report)).not.toContain('!.claude/hooks/');
   });
 });
