@@ -172,6 +172,8 @@ export type InitReport = {
   projectRepos?: { name: string; version: string | null }[];
   /** Single-repo delivery stub still unfilled: the deploy heading it points at, or null. */
   deliveryUnfilled?: { heading: string | null };
+  /** KDO-186: project mode — the sub-repos whose delivery section is still the unfilled stub. */
+  deliveryUnfilledRepos?: string[];
   /** KDO-183: git ignores the hook files while settings.json is versioned; the hook went to settings.local.json. */
   hookIgnored?: { exception: string };
 };
@@ -298,7 +300,7 @@ export function formatInitReport(report: InitReport, opts: { verbose?: boolean }
     );
   }
   if (report.projectRepos?.length) {
-    lines.push('Code repos in this project folder (init writes nothing into them):');
+    lines.push('Code repos in this project folder (init writes only their CLAUDE.md delivery stub):');
     for (const r of report.projectRepos) lines.push(`  ${r.name} (${r.version ? `kando v${r.version}` : 'not installed'})`);
     lines.push('Run `kando-mcp init` in each of them if you use those repos without the suite.');
   }
@@ -308,6 +310,11 @@ export function formatInitReport(report: InitReport, opts: { verbose?: boolean }
       h
         ? `Delivery: please check — CLAUDE.md has "${h.replace(/^#+\s*/, '')}"; the stub points there. Fill in "## Kando loop — delivery" and remove its unfilled mark, or tickets are never marked shipped.`
         : 'Delivery: "## Kando loop — delivery" in CLAUDE.md is a stub — fill it in and remove its unfilled mark, or tickets are never marked shipped.',
+    );
+  }
+  if (report.deliveryUnfilledRepos?.length) {
+    lines.push(
+      `Delivery: "## Kando loop — delivery" in CLAUDE.md of ${report.deliveryUnfilledRepos.join(', ')} is a stub — fill it in and remove its unfilled mark, or tickets are never marked shipped.`,
     );
   }
   return lines.join('\n');
@@ -563,6 +570,17 @@ export function init(targetDir: string, opts: { force?: boolean } = {}): InitRep
   if (isRepo && !layout.project) claudeMd = ensureDeliverySection(claudeMd);
   track(claudeMdPath, claudeMd);
   const unfilled = isRepo && !layout.project && claudeMd.includes(DELIVERY_UNFILLED_MARK);
+  // KDO-186: in project mode every sub-repo gets the delivery stub (its own CLAUDE.md,
+  // nothing else) unless it already has the section; human text is never touched.
+  const unfilledRepos: string[] = [];
+  if (layout.project) {
+    for (const name of layout.subRepos) {
+      const p = join(target, name, 'CLAUDE.md');
+      const next = ensureDeliverySection(readText(p));
+      track(p, next);
+      if (next.includes(DELIVERY_UNFILLED_MARK)) unfilledRepos.push(name);
+    }
+  }
   const projectRepos = layout.project
     ? layout.subRepos.map((name) => {
         const v = readInstalledVersion(join(target, name));
@@ -599,6 +617,7 @@ export function init(targetDir: string, opts: { force?: boolean } = {}): InitRep
     inGitRepo: gitWorkTreeRoot(target) !== null,
     ...(projectRepos ? { projectRepos } : {}),
     ...(hookIgnored ? { hookIgnored: { exception: '!.claude/hooks/' } } : {}),
+    ...(unfilledRepos.length ? { deliveryUnfilledRepos: unfilledRepos } : {}),
     ...(unfilled ? { deliveryUnfilled: { heading: findDeployHeading(claudeMd) } } : {}),
   };
 }

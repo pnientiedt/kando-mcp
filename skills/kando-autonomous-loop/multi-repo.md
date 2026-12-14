@@ -28,7 +28,7 @@ On a repo's **first touch** in this run (the worker reports it; you do these bef
 
 1. **`<base>`**: resolve it as in SKILL.md (`origin/HEAD`), per repo. Repos differ (`main`, `master`, …).
 2. **Clean tree**: check it per repo, at first touch. A repo that is not clean gets **only that ticket** `human-needed` with the reason; the run continues with the next ticket.
-3. **Loop branch**: if the repo is already on `kando-loop/<run-id>` (a suite workspace), use it as is, without `git checkout -b`. Otherwise cut `kando-loop/<run-id>` from `origin/<base>` — in every repo of the list, including the main checkout and the project repo (same `<run-id>` everywhere). The worker commits and pushes to it in each repo it touched.
+3. **Worktree and loop branch** (own working copy, never the main checkout): if the repo is already on `kando-loop/<run-id>` (a suite workspace), use it as is. Otherwise `git -C <repo> worktree add -b kando-loop/<run-id> <start folder>/.kando-loop/<run-id>/<repo> origin/<base>` — in every repo of the list, the project repo included (same `<run-id>` everywhere). Add `.kando-loop/` to the repo's `.git/info/exclude` so it never shows as dirt. From here on, **all work, review diffs, flushes, releases and deliveries of that repo happen in its worktree** (`git -C <worktree> …`); the main checkout is never worked in, and workers and reviewers get the worktree path as working directory. The worker commits and pushes to the loop branch in each repo it touched.
 4. **Verification**: compose the `--watch` / `--probe` commands for this repo (`verify-commands.md`).
 5. **Delivery**: read the repo's own `CLAUDE.md` section **`## Kando loop — delivery`** (the one `kando-mcp init` stubs and a human fills in).
 
@@ -36,7 +36,7 @@ Record the first-touch results in the run header (`repo app: base master`, …).
 
 ## One flush per repo
 
-A flush is the SKILL.md procedure **run once for each repo that has batch commits**: detached merge on `origin/<base>`, `git -C <repo> push origin HEAD:<base>` (no checkout of `<base>`; the main checkout's local `<base>` is never changed), then **delivery**, then that repo's waiter.
+A flush is the SKILL.md procedure **run once for each repo that has batch commits**: detached merge on `origin/<base>`, `git -C <repo> push origin HEAD:<base>` (no checkout of `<base>`; the main checkout is not touched until the handover in `retire-branch.md`). Release and delivery run from the worktree: no extra clone, then **delivery**, then that repo's waiter.
 
 **Delivery** = what the repo's `## Kando loop — delivery` section says, for example:
 
