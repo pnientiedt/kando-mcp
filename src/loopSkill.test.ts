@@ -35,7 +35,7 @@ describe('kando-autonomous-loop slimmed skill + reference files', () => {
 describe('kando-autonomous-loop branch pruning', () => {
   it('prunes leftovers before cutting the new loop branch', () => {
     const prune = skill.indexOf("git branch --merged origin/<base> --list 'kando-loop/*'");
-    const cut = skill.indexOf('git checkout -b kando-loop/<run-id>');
+    const cut = skill.indexOf('git worktree add -b kando-loop/<run-id>');
     expect(prune).toBeGreaterThan(-1);
     expect(cut).toBeGreaterThan(-1);
     expect(prune).toBeLessThan(cut);
@@ -255,11 +255,12 @@ describe('multi-repo loop, --wait, --run, always refined (KDO-180)', () => {
     expect(skill).toMatch(/git checkout --detach origin\/<base>/);
     expect(skill).toMatch(/git merge --no-ff kando-loop\/<run-id>/);
     expect(skill).toMatch(/git push origin HEAD:<base>/);
-    expect(skill).toMatch(/local `<base>`[^\n]*never (changed|touched|modified)|never (change|touch|modify)[^\n]*local `<base>`/i);
+    expect(skill).toMatch(/fast-forwarded[^\n]*(very end|retire-branch)/i);
   });
 
   it('retires the branch from a detached head, not by checking out <base>', () => {
-    expect(ref('retire-branch.md')).toMatch(/--detach origin\/<base>/);
+    expect(ref('retire-branch.md')).toMatch(/worktree remove/);
+    expect(ref('retire-branch.md')).not.toMatch(/git checkout <base>/);
   });
 
   it('multi-repo.md: repo discovery, repo choice by the worker, repo:<name> hint', () => {
@@ -361,8 +362,8 @@ describe('project mode: repo discovery, git -C, delivery gate (KDO-181)', () => 
     expect(mr).toMatch(/The project repo\*\* has no delivery section[^\n]*only merged and verified/);
   });
   it('branch rule: reuse an existing kando-loop/<run-id>, else cut from origin/<base> in every repo', () => {
-    expect(mr).toMatch(/already on `kando-loop\/<run-id>`[^\n]*without `git checkout -b`/);
-    expect(mr).toMatch(/cut `kando-loop\/<run-id>` from `origin\/<base>` — in every repo of the list, including the main checkout and the project repo/);
+    expect(mr).toMatch(/already on `kando-loop\/<run-id>`[^\n]*use it as is/);
+    expect(mr).toMatch(/worktree add -b kando-loop\/<run-id>[^\n]*origin\/<base>` — in every repo of the list, the project repo included/);
   });
   it('git -C <repo> for every git command, also the project repo, never a bare git', () => {
     expect(mr).toMatch(/Every git command in project mode is `git -C <repo>/);
@@ -393,5 +394,50 @@ describe('project mode: repo discovery, git -C, delivery gate (KDO-181)', () => 
   });
   it('start message: repos, which is the project repo, delivery sections missing or unfilled', () => {
     expect(mr).toMatch(/\*\*Start message\.\*\*[^\n]*the repos found and which one is the project repo[^\n]*delivery section is missing or not filled in/);
+  });
+});
+
+describe('kando-autonomous-loop worktrees and handover (KDO-186)', () => {
+  const multi = ref('multi-repo.md');
+  const retire = ref('retire-branch.md');
+  const all = [skill, multi, retire, ref('finish.md')].join('\n');
+
+  it('prescribes one worktree per run and repo under .kando-loop/<run-id>/<repo>', () => {
+    expect(multi).toMatch(/git -C <repo> worktree add[^\n]*\.kando-loop\/<run-id>\/<repo>/);
+    expect(skill).toMatch(/\.kando-loop\/<run-id>/);
+  });
+
+  it('forbids working in the main checkout and keeps the suite-workspace case', () => {
+    expect(multi).toMatch(/never the main checkout/i);
+    expect(multi).toMatch(/already on `kando-loop\/<run-id>`/);
+  });
+
+  it('releases and delivers from the worktree, without a clone or a checked-out <base>', () => {
+    expect(all).toMatch(/release[^\n]*from the worktree|from the worktree[^\n]*release/i);
+    expect(all).toMatch(/no (extra )?clone/i);
+  });
+
+  it('hands over per touched repo: fast-forward only, three cases', () => {
+    expect(retire).toContain('git fetch origin <base>:<base>');
+    expect(retire).toContain('git merge --ff-only origin/<base>');
+    expect(retire).toMatch(/not checked out/i);
+    expect(retire).toMatch(/checked out and clean/i);
+  });
+
+  it('touches nothing on divergence or uncommitted changes, and reports why', () => {
+    expect(retire).toMatch(/diverg|own commit/i);
+    expect(retire).toMatch(/uncommitted changes/i);
+    expect(retire).toMatch(/touch nothing/i);
+  });
+
+  it('removes worktrees and loop branches at the end', () => {
+    expect(retire).toMatch(/git -C <repo> worktree remove/);
+  });
+
+  it('final report carries a handover block, one line per repo', () => {
+    const fin = ref('finish.md');
+    expect(fin).toMatch(/handover block/i);
+    expect(fin).toMatch(/one line per repo/i);
+    expect(fin).toMatch(/before → after/);
   });
 });

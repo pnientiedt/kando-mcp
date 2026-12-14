@@ -35,12 +35,12 @@ git symbolic-ref --short refs/remotes/origin/HEAD    # → origin/master → bas
 
 If that fails, run `git remote set-head origin -a` and retry; with no `origin` at all use `git rev-parse --abbrev-ref HEAD`.
 
-**Then cut the run's loop branch.** Every ticket lands there; only you touch `<base>`. **You never check out `<base>` itself** (in a worktree it is checked out elsewhere); a local `<base>` in the main checkout is never changed by the loop. You work from `origin/<base>` and push with `HEAD:<base>`.
+**Then cut the run's loop branch.** Tickets land there; only you touch `<base>`. **Work happens in your own git worktree per repo (`.kando-loop/<run-id>/<repo>`), never in the main checkout**. Never check out `<base>`: work from `origin/<base>`, push `HEAD:<base>`. Local `<base>`: fast-forwarded at the very end (`retire-branch.md`).
 
-- A **dirty working tree is a hard stop.** Refuse to start rather than sweep uncommitted work into a batch you will ship. When the only dirt is the files `kando-mcp init` installs (`.claude/agents`, `commands`, `hooks`, `skills`, `.claude/kando.json`, `.mcp.json`, `.gitignore`, `CLAUDE.md`), say exactly that in the stop message and tell the user to commit them (e.g. `chore: kando-mcp installieren`) and re-run — still stop, never commit them yourself.
+- A **dirty working tree is a hard stop.** Refuse to start. When the only dirt is the files `kando-mcp init` installs (`.claude/agents`, `commands`, `hooks`, `skills`, `.claude/kando.json`, `.mcp.json`, `.gitignore`, `CLAUDE.md`), say exactly that in the stop message and tell the user to commit them (e.g. `chore: kando-mcp installieren`), re-run — still stop, never commit them yourself.
 - `git fetch origin --prune`.
-- **Prune leftovers *before* cutting the branch.** `git branch --merged origin/<base> --list 'kando-loop/*'` and delete every one it names, locally and on `origin`. Never delete the current branch or this run's own `<run-id>` branch (a fresh branch counts as merged, hence the order). A `kando-loop/*` branch that is **not** fully merged is somebody's unshipped work: leave it and say so in your summary.
-- Then `git checkout -b kando-loop/<run-id> origin/<base>`.
+- **Prune leftovers *before* cutting the branch.** `git branch --merged origin/<base> --list 'kando-loop/*'` and delete every one it names, locally and on `origin`. `git worktree prune` first; never delete the current branch or this run's own `<run-id>` branch (a fresh branch counts as merged). A **not** fully merged `kando-loop/*` branch is somebody's unshipped work: leave it, say so in your summary.
+- Then `git worktree add -b kando-loop/<run-id> <worktree> origin/<base>` (`multi-repo.md`). Dispatches name it as cwd.
 - **One branch per repo serves the whole run**, across all boards. After each green flush it is fast-forwarded to `origin/<base>`. At the end it is deleted — read `retire-branch.md` then.
 
 **On each board's first ticket, call `get_board` once** with **`fields: ["board"]`** and cache the in-progress column and the last column **per board**. `assignee: "me"` resolves to the bot, so no userSub is needed.
@@ -122,9 +122,9 @@ A **flush** is the only thing that ships: merge the loop branch into `<base>`, p
    git push origin HEAD:<base>                  # rejected? fetch, redo from the checkout
    ```
 
-   Record the **merge sha** (`git rev-parse HEAD`), then `git checkout kando-loop/<run-id>`. The local `<base>` in the main checkout is never changed. Then run the repo's **delivery** (`multi-repo.md`). **Gate, single repo too:** no delivery section or still `delivery-unfilled` → merge+verify, remove `pending-ship`, set `human-needed` + comment, do not move to the last column; only an explicit "Nothing to deliver" allows `shipped`.
+   Record the **merge sha** (`git rev-parse HEAD`), then `git checkout kando-loop/<run-id>`. Then run the repo's **delivery** (`multi-repo.md`). **Gate, single repo too:** no delivery section or still `delivery-unfilled` → merge+verify, remove `pending-ship`, set `human-needed` + comment, do not move to the last column; only an explicit "Nothing to deliver" allows `shipped`.
 2. **Arm the waiter against the merge sha** and **end your turn**: `Monitor` with `persistent: true`, command `node .claude/hooks/kando-verify-wait.mjs` with the `--watch '<cmd>'` / `--probe '<cmd>'` you composed (substituting the merge sha and, for `gh run watch`, the run id). Each heartbeat re-invokes you; while `pending`, do nothing but stay visible — no deadline, by design.
-3. **Waiter exits `0` (green) — the batch has shipped.** For **each** ticket in the batch, you do the board writes: `update_ticket` to **remove `pending-ship`** (keep `claude` and the rest); `move_ticket` to the **last column**; `add_comment` opening with `shipped`, with the `<base>` commit URL (per repo) and the pipeline run URL. A ticket spanning several repos gets these writes only when **every** repo of it is green. Then per repo `git checkout kando-loop/<run-id> && git merge --ff-only origin/<base>` (after `git fetch`), clear the batch list, continue.
+3. **Waiter exits `0` (green) — the batch has shipped.** For **each** ticket in the batch, you do the board writes: `update_ticket` to **remove `pending-ship`** (keep `claude` and the rest); `move_ticket` to the **last column**; `add_comment` opening with `shipped`, with the `<base>` commit URL (per repo) and the pipeline run URL. A ticket spanning several repos gets these writes only when **every** repo of it is green. Then per repo (in its worktree) `git checkout kando-loop/<run-id> && git merge --ff-only origin/<base>` (after `git fetch`), clear the batch list, continue.
 4. **Waiter exits `1` (red)** → read `red-flush.md` and follow it.
 5. **Waiter exits `3`** → **stop the whole loop** (malformed probe, or watch unavailable with no probe). Report the exit code and commands. **Never treat this as green.**
 6. **No verification command was composable** → skip step 2: do the step-3 writes immediately; the gate is the workers' green local builds.
@@ -169,13 +169,13 @@ Same fallback: for `general-purpose`, read `agents/kando-reviewer.md` and pass i
 
 ## Never
 
-- **Never mark a ticket done before its batch's merge commit is on `<base>` AND verification went green.** `pending-ship` is NOT done. Only **you** set done, at step 3 of a green flush.
+- **Never mark a ticket done before its batch's merge commit is on `<base>` AND verification went green.** `pending-ship` is NOT done. Only **you** set done, at step 3 of a green flush
 - **Never let a worker push `<base>`.** Workers push `kando-loop/<run-id>` only.
-- **Never hardcode `main`, and never check out `<base>`.** `<base>` is what you resolved per repo at its first touch; merge on a detached `origin/<base>`.
+- **Never hardcode `main`, and never check out `<base>`.** `<base>` is resolved per repo at first touch; merge on a detached `origin/<base>`.
 - **Never end a run on a cached "nothing left"** (`finish.md`).
-- **Never exit with work left on the branch** (every stop path flushes first, except after a red flush that reverted), **nor leave a merged loop branch behind** — retire it per `retire-branch.md`, never with `git branch -D`.
+- **Never exit with work left on the branch** (every stop path flushes first, except after a red flush that reverted), **nor leave a merged loop branch or worktree behind** — retire per `retire-branch.md`, never `git branch -D`.
 - **Never flush mid-container-story**, nor ship a batch nobody would deploy on purpose.
-- Never stop to ask for deploy authorization — `/kando-loop` is the standing authorization to push the loop branch, merge to `<base>`, and deliver as each repo describes.
-- Never push before the independent review passes; the reviewer is never the implementer.
-- Never skip TDD when the change is testable, push a red build, mark done on a red or malformed verification, work a ticket assigned to a human, or lower the `human-needed` bar.
+- Never ask for deploy authorization — `/kando-loop` is the standing authorization to push the loop branch, merge to `<base>`, and deliver as each repo describes.
+- Never push before the independent review passes (the reviewer is never the implementer).
+- Never skip TDD when testable, push a red build, mark done on a red or malformed verification, work a ticket assigned to a human, or lower the `human-needed` bar.
 - **Never start a NEW ticket while a flush is red.** Only a bounded fixer (two at most), then revert and stop.

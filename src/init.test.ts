@@ -714,6 +714,9 @@ describe('init in a project folder with its own .git (KDO-181)', () => {
     writeFileSync(join(d, 'api', '.claude', 'kando.json'), JSON.stringify({ version: '0.16.0' }));
     const before = { app: tree(join(d, 'app')), api: tree(join(d, 'api')) };
     const report = init(d);
+    // KDO-186: the ONLY thing written into a sub-repo is its CLAUDE.md delivery stub
+    for (const r of ['app', 'api']) expect(existsSync(join(d, r, 'CLAUDE.md'))).toBe(true);
+    for (const r of ['app', 'api']) before[r as 'app' | 'api'] = [...before[r as 'app' | 'api'], 'CLAUDE.md'].sort();
     const md = readFileSync(join(d, 'CLAUDE.md'), 'utf8');
     expect(md).toContain('the repos of this project');
     expect(md).not.toContain('Kando loop — delivery');
@@ -722,6 +725,40 @@ describe('init in a project folder with its own .git (KDO-181)', () => {
     expect(out).toContain('api (kando v0.16.0)');
     expect(out).toContain('app (not installed)');
     expect(out).toMatch(/run `?kando-mcp init`? in (each|those)/i);
+  });
+});
+
+describe('init delivery stub in every repo of a project folder (KDO-186)', () => {
+  const t = (n: string) => mkdtempSync(join(tmpdir(), `kando-initq-${n}-`));
+  it('each sub-repo gets the delivery stub unless it has the section; own text is never touched', () => {
+    const d = t('a');
+    mkdirSync(join(d, '.git'));
+    mkdirSync(join(d, 'app', '.git'), { recursive: true });
+    mkdirSync(join(d, 'api', '.git'), { recursive: true });
+    const own = '# api\n\n## Kando loop — delivery\n\nNothing to deliver.\n';
+    writeFileSync(join(d, 'api', 'CLAUDE.md'), own);
+    writeFileSync(join(d, 'app', 'CLAUDE.md'), '# app\n\n## Releasing\n\nTag it.\n');
+    const report = init(d);
+    const app = readFileSync(join(d, 'app', 'CLAUDE.md'), 'utf8');
+    expect(app).toContain('## Kando loop — delivery');
+    expect(app).toContain('delivery-unfilled');
+    expect(app).toContain('Releasing');
+    expect(readFileSync(join(d, 'api', 'CLAUDE.md'), 'utf8')).toBe(own);
+    // the project repo itself still gets none, and no loop-auth block lands in a sub-repo
+    const root = readFileSync(join(d, 'CLAUDE.md'), 'utf8');
+    expect(root).not.toContain('Kando loop — delivery');
+    expect(app).not.toContain('deploy authorization');
+    expect(report.changes.map((c) => c.path)).toContain('app/CLAUDE.md');
+    expect(formatInitReport(report, { verbose: false })).toMatch(/Delivery:[^\n]*app/);
+    // idempotent
+    init(d);
+    expect(readFileSync(join(d, 'app', 'CLAUDE.md'), 'utf8')).toBe(app);
+  });
+  it('a sub-repo without CLAUDE.md gets one holding just the stub', () => {
+    const d = t('b');
+    mkdirSync(join(d, 'lib', '.git'), { recursive: true });
+    init(d);
+    expect(readFileSync(join(d, 'lib', 'CLAUDE.md'), 'utf8')).toContain('## Kando loop — delivery');
   });
 });
 
