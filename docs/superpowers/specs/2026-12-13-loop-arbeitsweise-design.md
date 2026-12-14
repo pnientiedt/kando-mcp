@@ -1,7 +1,7 @@
 # Loop-Arbeitsweise: unabhängig arbeiten und releasen, am Ende zusammenführen
 
 **Datum:** 2026-12-13
-**Status:** Sammeln – noch kein Ticket (Tickets nur auf Phillips Anweisung)
+**Status:** geschnitten 2026-12-14 als KDO-186 (Gegenstück KSU-65)
 **Gegenstück in kando-suite:** V-151 in `kando-suite/docs/superpowers/specs/2026-12-13-kando-suite-stufe-2f-verbesserungen.md`
 
 ## Entscheidung (Phillip, 2026-12-13)
@@ -31,4 +31,4 @@ Lauf vom 2026-12-13 (KSU-61, KSU-62, Release kando-suite v0.13.0):
 ## Offen
 
 - Text des Delivery-Abschnitts für kando-mcp: legt Phillip fest.
-- Abstimmung mit dem Einrichtungsassistenten der Suite (V-151), damit beide dasselbe einrichten.
+- Abstimmung mit dem Einrichtungsassistenten der Suite (V-151, KSU-65), damit beide dasselbe einrichten.
