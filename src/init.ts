@@ -387,8 +387,8 @@ export function ensureWorkflowHook(settings: any, command: string): any {
  * worktrees (KDO-187): `$CLAUDE_PROJECT_DIR` alone can point at a folder without
  * `.claude/hooks/` (a ticket workspace), so the script is looked up at the git
  * root first. Without git, or if the root has no such file (the project is a
- * subfolder of a repo), `$CLAUDE_PROJECT_DIR` is used. POSIX shell; Windows
- * hook-shell expansion is the A15 real-Windows decision point.
+ * subfolder of a repo), `$CLAUDE_PROJECT_DIR` is used. POSIX shell; on Windows
+ * Claude Code runs hooks through Git Bash.
  */
 function projectHookCommand(script: string): string {
   return `node "$(s='${script}'; d="$(git -C "$CLAUDE_PROJECT_DIR" rev-parse --show-toplevel 2>/dev/null)"; [ -f "$d/$s" ] || d="$CLAUDE_PROJECT_DIR"; echo "$d/$s")"`;
@@ -423,20 +423,15 @@ export function removeKandoFromLocal(settings: any): any {
   return out;
 }
 
-/** The `.mcp.json` server entry: `npx -y kando-mcp serve`, wrapped in `cmd /c` on Windows. */
-export function mcpServerEntry(
-  platform: NodeJS.Platform = process.platform,
-  version?: string,
-): {
-  command: string;
-  args: string[];
-} {
+/**
+ * The `.mcp.json` server entry: `npx -y kando-mcp serve`, the same on every
+ * platform (KDO-191). The file is committed and shared between macOS, WSL and
+ * Windows, so no `cmd /c` wrapper; a later `init` replaces an old one.
+ */
+export function mcpServerEntry(version?: string): { command: string; args: string[] } {
   // KDO-180: with a version the server is PINNED to the one `init` installed, so
   // server and skills update together (re-run `init` to move both).
-  const base = ['-y', version ? `kando-mcp@${version}` : 'kando-mcp', 'serve'];
-  return platform === 'win32'
-    ? { command: 'cmd', args: ['/c', 'npx', ...base] }
-    : { command: 'npx', args: base };
+  return { command: 'npx', args: ['-y', version ? `kando-mcp@${version}` : 'kando-mcp', 'serve'] };
 }
 
 function readJson(p: string): any {
@@ -532,7 +527,7 @@ export function init(targetDir: string, opts: { force?: boolean } = {}): InitRep
 
   // 1) .mcp.json → npx kando-mcp serve
   const mcpJsonPath = join(target, '.mcp.json');
-  track(mcpJsonPath, JSON.stringify(mergeMcpJson(readJson(mcpJsonPath), mcpServerEntry(process.platform, current)), null, 2) + '\n');
+  track(mcpJsonPath, JSON.stringify(mergeMcpJson(readJson(mcpJsonPath), mcpServerEntry(current)), null, 2) + '\n');
 
   // 2) skills + commands + agents (shipped in the package)
   for (const dir of ['skills', 'commands', 'agents']) {

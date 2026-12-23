@@ -29,25 +29,48 @@ import { statSync, readdirSync } from 'node:fs';
 
 describe('mcpServerEntry (KDO-180: fixed version)', () => {
   it('pins kando-mcp@<version> so server and skills update together', () => {
-    expect(mcpServerEntry('linux', '0.18.0')).toEqual({ command: 'npx', args: ['-y', 'kando-mcp@0.18.0', 'serve'] });
-    expect(mcpServerEntry('win32', '0.18.0')).toEqual({
-      command: 'cmd',
-      args: ['/c', 'npx', '-y', 'kando-mcp@0.18.0', 'serve'],
-    });
+    expect(mcpServerEntry('0.18.0')).toEqual({ command: 'npx', args: ['-y', 'kando-mcp@0.18.0', 'serve'] });
+  });
+  it('stays unpinned without a version', () => {
+    expect(mcpServerEntry()).toEqual({ command: 'npx', args: ['-y', 'kando-mcp', 'serve'] });
   });
 });
 
-describe('mcpServerEntry', () => {
-  it('uses plain npx on posix', () => {
-    expect(mcpServerEntry('linux')).toEqual({ command: 'npx', args: ['-y', 'kando-mcp', 'serve'] });
-    expect(mcpServerEntry('darwin')).toEqual({ command: 'npx', args: ['-y', 'kando-mcp', 'serve'] });
+// KDO-191: `.mcp.json` is committed and shared between macOS, WSL and Windows.
+describe('init: platform-neutral .mcp.json (KDO-191)', () => {
+  const onPlatform = <T>(platform: NodeJS.Platform, fn: () => T): T => {
+    const original = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { ...original, value: platform });
+    try {
+      return fn();
+    } finally {
+      Object.defineProperty(process, 'platform', original);
+    }
+  };
+  const t = () => mkdtempSync(join(tmpdir(), 'kando-init191-'));
+  const server = (d: string) => JSON.parse(readFileSync(join(d, '.mcp.json'), 'utf8')).mcpServers.kando;
+  const neutral = { command: 'npx', args: ['-y', `kando-mcp@${CUR}`, 'serve'] };
+
+  it('writes plain npx on windows, never cmd', () => {
+    const d = t();
+    onPlatform('win32', () => init(d));
+    expect(server(d)).toEqual(neutral);
   });
-  it('wraps in cmd /c on windows', () => {
-    expect(mcpServerEntry('win32')).toEqual({
-      command: 'cmd',
-      args: ['/c', 'npx', '-y', 'kando-mcp', 'serve'],
+
+  for (const platform of ['win32', 'darwin', 'linux'] as const) {
+    it(`replaces a cmd /c npx entry on ${platform}, idempotently`, () => {
+      const d = t();
+      const file = join(d, '.mcp.json');
+      const old = { command: 'cmd', args: ['/c', 'npx', '-y', `kando-mcp@${CUR}`, 'serve'] };
+      writeFileSync(file, JSON.stringify({ mcpServers: { other: { command: 'x' }, kando: old } }));
+      onPlatform(platform, () => init(d));
+      expect(server(d)).toEqual(neutral);
+      const text = readFileSync(file, 'utf8');
+      expect(JSON.parse(text).mcpServers.other).toEqual({ command: 'x' });
+      onPlatform(platform, () => init(d));
+      expect(readFileSync(file, 'utf8')).toBe(text);
     });
-  });
+  }
 });
 
 describe('ensureToolPermissions', () => {
@@ -165,7 +188,7 @@ describe('relTargets', () => {
 
 describe('mergeMcpJson', () => {
   it('adds the kando server, preserving others', () => {
-    const out = mergeMcpJson({ mcpServers: { other: { command: 'x' } } }, mcpServerEntry('linux'));
+    const out = mergeMcpJson({ mcpServers: { other: { command: 'x' } } }, mcpServerEntry());
     expect(out.mcpServers.other).toEqual({ command: 'x' });
     expect(out.mcpServers.kando).toEqual({ command: 'npx', args: ['-y', 'kando-mcp', 'serve'] });
   });
@@ -237,7 +260,7 @@ describe('init (integration)', () => {
     init(dir);
 
     const mcp = JSON.parse(readFileSync(join(dir, '.mcp.json'), 'utf8'));
-    expect(mcp.mcpServers.kando).toEqual(mcpServerEntry(process.platform, CUR));
+    expect(mcp.mcpServers.kando).toEqual(mcpServerEntry(CUR));
 
     expect(existsSync(join(dir, '.claude', 'skills', 'kando', 'SKILL.md'))).toBe(true);
     expect(existsSync(join(dir, '.claude', 'agents', 'kando-reviewer.md'))).toBe(true);
@@ -906,8 +929,12 @@ describe('init: worktree-safe hook command (KDO-187)', () => {
       stdio: 'pipe',
     });
   // Run it the way Claude Code does: through a POSIX shell with the project dir in the env.
+  // `sh` comes from PATH: on Windows that is Git for Windows, which Claude Code uses for hooks.
+  const hasSh = spawnSync('sh', ['-c', 'exit 0']).status === 0;
+  const itSh = (name: string, fn: () => void) =>
+    it.skipIf(!hasSh)(hasSh ? name : `${name} (skipped: no \`sh\` on PATH; on Windows install Git for Windows)`, fn);
   const run = (command: string, projectDir: string, cwd = projectDir) => {
-    const r = spawnSync('/bin/sh', ['-c', command], {
+    const r = spawnSync('sh', ['-c', command], {
       cwd,
       env: { ...process.env, CLAUDE_PROJECT_DIR: projectDir },
       input: JSON.stringify({ prompt: 'work on KDO-1' }),
@@ -916,7 +943,7 @@ describe('init: worktree-safe hook command (KDO-187)', () => {
     return { code: r.status, out: r.stdout };
   };
 
-  it.skipIf(process.platform === 'win32')('behaves the same in the main folder and in a git worktree', () => {
+  itSh('behaves the same in the main folder and in a git worktree', () => {
     const root = join(t('wt'), 'my repo'); // a space, to pin the quoting
     mkdirSync(root);
     git(root, 'init', '-q');
@@ -936,13 +963,13 @@ describe('init: worktree-safe hook command (KDO-187)', () => {
     expect(run(command, join(root, '.tickets', 'T-1'))).toEqual(main); // ticket folder, not itself a checkout
   });
 
-  it.skipIf(process.platform === 'win32')('falls back to $CLAUDE_PROJECT_DIR outside git', () => {
+  itSh('falls back to $CLAUDE_PROJECT_DIR outside git', () => {
     const d = t('nogit');
     init(d);
     expect(run(installed(d), d).code).toBe(0);
   });
 
-  it.skipIf(process.platform === 'win32')('still finds the hook of a project that is a subfolder of a repo', () => {
+  itSh('still finds the hook of a project that is a subfolder of a repo', () => {
     const root = t('mono');
     git(root, 'init', '-q');
     const pkg = join(root, 'packages', 'api');
