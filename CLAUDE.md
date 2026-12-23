@@ -36,7 +36,20 @@ is local and cheap to redo; nothing after it is.
 
 **`files` in `package.json` is what actually ships** — `dist`, `skills`, `agents`,
 `commands`, `assets`, `kando.config.json`, `README.md`, `LICENSE`. A change confined to
-anything else (this file, `docs/`, tests, CI config) alters no published artifact. Say so
-and let the human decide whether it earns a version of its own; do not publish an
-identical tarball on autopilot, and do not quietly skip a release for a change that *does*
-touch the list.
+anything else (this file, `docs/`, tests, CI config) alters no published artifact. For the
+loop that means no release (rule 2 under "Kando loop — delivery"); a human can still ask
+for one. Do not publish an identical tarball on autopilot, and do not quietly skip a
+release for a change that *does* touch the list.
+
+## Kando loop — delivery
+
+What the loop does after merging a branch into `main` depends on what the merge's diff
+touches:
+
+1. **It touches a path that ships — release.** That is anything in `files` in
+   `package.json`, where `dist` stands for its sources in `src/` (test files do not
+   count). Follow steps 2–5 of "Releasing", including its minor/patch rule. Release after
+   every such merge; do not batch changes up until a Kando release.
+2. **It touches nothing that ships — "Nothing to deliver".** For example only this file,
+   `docs/`, tests or CI config: merge and verify with `npm test`. No version, no tag, and
+   the ticket may be marked `shipped`.
