@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -891,4 +891,86 @@ describe('init: ignored hook files (KDO-183)', () => {
     expect(JSON.stringify(j(join(d, '.claude', 'settings.json')).hooks)).toContain('kando-workflow.mjs');
     expect(formatInitReport(report)).not.toContain('!.claude/hooks/');
   });
+});
+
+describe('init: worktree-safe hook command (KDO-187)', () => {
+  const t = (n: string) => mkdtempSync(join(tmpdir(), `kando-init187-${n}-`));
+  const hookCommandsOf = (file: string): string[] =>
+    (JSON.parse(readFileSync(file, 'utf8')).hooks?.UserPromptSubmit ?? []).flatMap((e: any) =>
+      e.hooks.map((h: any) => h.command),
+    );
+  const installed = (dir: string) => hookCommandsOf(join(dir, '.claude', 'settings.json'))[0];
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...args], {
+      cwd,
+      stdio: 'pipe',
+    });
+  // Run it the way Claude Code does: through a POSIX shell with the project dir in the env.
+  const run = (command: string, projectDir: string, cwd = projectDir) => {
+    const r = spawnSync('/bin/sh', ['-c', command], {
+      cwd,
+      env: { ...process.env, CLAUDE_PROJECT_DIR: projectDir },
+      input: JSON.stringify({ prompt: 'work on KDO-1' }),
+      encoding: 'utf8',
+    });
+    return { code: r.status, out: r.stdout };
+  };
+
+  it.skipIf(process.platform === 'win32')('behaves the same in the main folder and in a git worktree', () => {
+    const root = join(t('wt'), 'my repo'); // a space, to pin the quoting
+    mkdirSync(root);
+    git(root, 'init', '-q');
+    init(root);
+    git(root, 'add', '-A');
+    git(root, 'commit', '-qm', 'x');
+    const command = installed(root);
+    const main = run(command, root);
+    expect(main.code).toBe(0);
+    expect(main.out).not.toBe('');
+
+    const wt = join(root, '.tickets', 'T-1', 'repo');
+    git(root, 'worktree', 'add', '-q', wt, '-b', 'T-1');
+    expect(run(command, wt)).toEqual(main);
+    mkdirSync(join(wt, 'sub'));
+    expect(run(command, join(wt, 'sub'))).toEqual(main); // project dir without .claude of its own
+    expect(run(command, join(root, '.tickets', 'T-1'))).toEqual(main); // ticket folder, not itself a checkout
+  });
+
+  it.skipIf(process.platform === 'win32')('falls back to $CLAUDE_PROJECT_DIR outside git', () => {
+    const d = t('nogit');
+    init(d);
+    expect(run(installed(d), d).code).toBe(0);
+  });
+
+  it.skipIf(process.platform === 'win32')('still finds the hook of a project that is a subfolder of a repo', () => {
+    const root = t('mono');
+    git(root, 'init', '-q');
+    const pkg = join(root, 'packages', 'api');
+    mkdirSync(pkg, { recursive: true });
+    init(pkg);
+    expect(run(installed(pkg), pkg).code).toBe(0);
+  });
+
+  const oldForms = {
+    'the $CLAUDE_PROJECT_DIR form': 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/kando-workflow.mjs"',
+    'the cwd workaround': 'node "$(git rev-parse --show-toplevel)/.claude/hooks/kando-workflow.mjs"',
+    'the git -C workaround':
+      'node "$(git -C "$CLAUDE_PROJECT_DIR" rev-parse --show-toplevel)/.claude/hooks/kando-workflow.mjs"',
+  };
+  for (const [name, old] of Object.entries(oldForms)) {
+    it(`replaces ${name} with the worktree-safe command, idempotently`, () => {
+      const d = t('mig');
+      mkdirSync(join(d, '.claude'));
+      const file = join(d, '.claude', 'settings.json');
+      writeFileSync(file, JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command: old }] }] } }));
+      init(d);
+      const after = hookCommandsOf(file);
+      expect(after).toHaveLength(1);
+      expect(after[0]).not.toBe(old);
+      expect(after[0]).toContain('git -C "$CLAUDE_PROJECT_DIR" rev-parse --show-toplevel');
+      const text = readFileSync(file, 'utf8');
+      init(d);
+      expect(readFileSync(file, 'utf8')).toBe(text);
+    });
+  }
 });

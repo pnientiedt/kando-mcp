@@ -383,6 +383,18 @@ export function ensureWorkflowHook(settings: any, command: string): any {
 }
 
 /**
+ * The hook command for a script below the project directory, safe in git
+ * worktrees (KDO-187): `$CLAUDE_PROJECT_DIR` alone can point at a folder without
+ * `.claude/hooks/` (a ticket workspace), so the script is looked up at the git
+ * root first. Without git, or if the root has no such file (the project is a
+ * subfolder of a repo), `$CLAUDE_PROJECT_DIR` is used. POSIX shell; Windows
+ * hook-shell expansion is the A15 real-Windows decision point.
+ */
+function projectHookCommand(script: string): string {
+  return `node "$(s='${script}'; d="$(git -C "$CLAUDE_PROJECT_DIR" rev-parse --show-toplevel 2>/dev/null)"; [ -f "$d/$s" ] || d="$CLAUDE_PROJECT_DIR"; echo "$d/$s")"`;
+}
+
+/**
  * Strip what init now writes to the versioned settings.json out of the personal
  * settings.local.json: the kando MCP approval and the kando workflow hook. Other
  * entries (and other keys) stay; emptied containers are removed.
@@ -535,9 +547,7 @@ export function init(targetDir: string, opts: { force?: boolean } = {}): InitRep
   // The loop's verification waiter. Not a hook — the coordinator runs it under
   // Monitor — but it lives here so `init` ships it with the hook it sits beside.
   track(join(hooksDir, 'kando-verify-wait.mjs'), readFileSync(join(pkgRoot, '..', 'assets', 'kando-verify-wait.mjs')));
-  // $CLAUDE_PROJECT_DIR is set by Claude Code for hooks. NOTE: the POSIX form is
-  // verified; Windows hook-shell expansion is the A15 real-Windows decision point.
-  const hookCmd = `node "$CLAUDE_PROJECT_DIR/.claude/hooks/kando-workflow.mjs"`;
+  const hookCmd = projectHookCommand('.claude/hooks/kando-workflow.mjs');
 
   // 4) settings. The hook registration and the MCP approval go in the VERSIONED
   // `.claude/settings.json` so they travel with the repo; `settings.local.json`
