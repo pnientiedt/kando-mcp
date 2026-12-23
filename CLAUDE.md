@@ -48,7 +48,10 @@ touches:
 
 1. **It touches a path that ships — release.** That is anything in `files` in
    `package.json`, where `dist` stands for its sources in `src/` (test files do not
-   count). Follow steps 2–5 of "Releasing", including its minor/patch rule. Release after
+   count). It also covers changes to the `package.json` fields that ship: `dependencies`,
+   `bin`, `engines` and the `build` script. Follow steps 2–5 of "Releasing", including its
+   minor/patch rule. The loop releases from a detached HEAD, so in step 4 it runs
+   `git push origin HEAD:main` plus the tag, not `git push origin main`. Release after
    every such merge; do not batch changes up until a Kando release.
 2. **It touches nothing that ships — "Nothing to deliver".** For example only this file,
    `docs/`, tests or CI config: merge and verify with `npm test`. No version, no tag, and
