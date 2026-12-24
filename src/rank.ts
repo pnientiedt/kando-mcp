@@ -1,8 +1,8 @@
 // Fractional-index ranks over the ordered alphabet 0-9 A-Z a-z (base 62).
 // Copied verbatim from infra/lambda/api/rank.ts (also copied to web/src/lib/rank.ts)
 // so a rank the MCP server computes for a reordered ticket sorts identically to
-// one the resolver or the board UI computes. web/src/__tests__/rank.sync.test.ts
-// asserts all three copies agree — keep them in sync.
+// one the resolver or the board UI computes. src/rank.vectors.test.ts checks this
+// copy against vectors generated from the original — keep them in sync.
 const DIGITS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 const BASE = DIGITS.length;
 
