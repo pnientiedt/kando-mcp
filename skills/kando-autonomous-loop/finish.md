@@ -1,6 +1,6 @@
 # Ending the run
 
-Read this at every final stop, after the exit flush (done, or skipped as empty). Max-tasks, the circuit breaker and a red flush skip the re-check: retire what `retire-branch.md` allows, then "Report the end".
+Read this at every final stop, after the exit flush (done, or skipped as empty). Max-tasks, the circuit breaker, a red flush, a waiter exit `3` and a refusal to start skip the re-check: retire what `retire-branch.md` allows, then "Report the end".
 
 ## Final re-check — before you stop for good
 
@@ -14,7 +14,7 @@ This applies to the **exhausted/stalled** stop only (with `--wait` it is the wai
 
 ## Report the end to the Kando-Suite
 
-The suite cannot tell the end of a turn from the end of the loop. So, only if the environment variable `KANDO_SUITE_LOOP` is set, run this exactly once at the final stop — after the branch cleanup, before the summary — as a command of its own, with nothing chained or prefixed (only that form is pre-granted):
+The suite cannot tell the end of a turn from the end of the loop. Check the variable with `echo "$KANDO_SUITE_LOOP"` (PowerShell: `$env:KANDO_SUITE_LOOP`), nothing else in that command. Only if the environment variable `KANDO_SUITE_LOOP` is set, run this exactly once at the final stop — after the branch cleanup, before the summary — as a command of its own, with nothing chained or prefixed (only that form is pre-granted):
 
 ```
 kando-suite loop ended --run <run-id> --reason <reason>

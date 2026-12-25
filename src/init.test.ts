@@ -1117,3 +1117,66 @@ describe('init: hint about the old "plan in the ticket body" rule (KDO-214, V-20
     expect(formatInitReport(init(d))).not.toMatch(/Outdated rule/);
   });
 });
+
+describe('init: tracked or doubtful hook files are not "ignored" (KDO-214 review)', () => {
+  const read = (d: string, f: string) => readFileSync(join(d, '.claude', f), 'utf8');
+  const forceAdded = () => {
+    const d = mkdtempSync(join(tmpdir(), 'kando-init214f-'));
+    execFileSync('git', ['init', '-q'], { cwd: d });
+    init(d); // nothing ignored yet: hook in settings.json
+    writeFileSync(join(d, '.gitignore'), '.claude/*\n!.claude/settings.json\n');
+    execFileSync('git', ['add', '-f', '.claude/hooks', '.claude/settings.json'], { cwd: d });
+    return d;
+  };
+
+  it('keeps the committed entry when the hook files are force-added despite an ignore rule', () => {
+    const d = forceAdded();
+    const before = read(d, 'settings.json');
+    const report = init(d);
+    expect(read(d, 'settings.json')).toBe(before);
+    expect(before).toContain('kando-workflow');
+    expect(read(d, 'settings.local.json')).not.toContain('kando-workflow');
+    expect(report.hookIgnored).toBeUndefined();
+    expect(report.sharedHookRemoved).toBeUndefined();
+  });
+
+  it('deletes nothing when git cannot be run', () => {
+    const d = mkdtempSync(join(tmpdir(), 'kando-init214g-'));
+    execFileSync('git', ['init', '-q'], { cwd: d });
+    init(d);
+    writeFileSync(join(d, '.gitignore'), '.claude/*\n!.claude/settings.json\n');
+    const saved = process.env.PATH;
+    process.env.PATH = '';
+    try {
+      init(d);
+    } finally {
+      process.env.PATH = saved;
+    }
+    expect(read(d, 'settings.json')).toContain('kando-workflow');
+  });
+});
+
+describe('findOutdatedPlanRules: negations (KDO-214 review)', () => {
+  it('is not hidden by an unrelated not/nicht', () => {
+    for (const text of [
+      'Do not write code before the plan section is in the ticket body.',
+      'Ohne Plan im Ticket-Text wird nicht gearbeitet.',
+      'You may not start until the body holds a `## 🤖 Claude — Plan` section.',
+    ]) {
+      expect(findOutdatedPlanRules(text)).toEqual([1]);
+    }
+  });
+
+  it('accepts wording that replaces or forbids the old way', () => {
+    for (const text of [
+      'Post the plan as a comment instead of in the ticket body.',
+      'The plan is a comment rather than a plan section in the ticket body.',
+      'Plan als Kommentar statt Plan im Ticket-Text.',
+      "Don't put the plan in the ticket body.",
+      'Never append a `## 🤖 Claude — Plan` section.',
+      'Der Plan gehört nicht in den Ticket-Text.',
+    ]) {
+      expect(findOutdatedPlanRules(text)).toEqual([]);
+    }
+  });
+});

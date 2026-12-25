@@ -477,3 +477,19 @@ describe('kando-autonomous-loop reports its end to the Kando-Suite (KDO-214, V-1
     expect(ref('wait-mode.md')).toContain('finish.md');
   });
 });
+
+describe('kando-autonomous-loop end report: remaining stops (KDO-214 review)', () => {
+  it('waiter exit 3 and a refusal to start lead to finish.md too', () => {
+    expect(skill).toMatch(/every final stop[^\n]*waiter exit `3`[^\n]*refusal to start[^\n]*read `finish\.md`/i);
+    expect(skill).toMatch(/Waiter exits `3`[^\n]*finish\.md/);
+  });
+
+  it('says how to check KANDO_SUITE_LOOP', () => {
+    expect(ref('finish.md')).toContain('echo "$KANDO_SUITE_LOOP"');
+    expect(ref('finish.md')).toContain('$env:KANDO_SUITE_LOOP');
+  });
+
+  it('retire-branch.md also covers stops without a re-check', () => {
+    expect(ref('retire-branch.md')).toMatch(/max-tasks/);
+  });
+});

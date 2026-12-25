@@ -194,13 +194,20 @@ const OLD_PLAN_RULE = [
   /\bPlan\b.{0,60}?\b(im|in den|in the)\s+(Ticket-?(Text|Body)\b|ticket(['’]s)? (body|description)\b)/i,
   /\bticket(['’]s)? (body|description)\b.{0,60}?\bplan section\b/i,
 ];
-// A sentence that forbids the old way, or only recalls it, is not the old rule.
-const NOT_A_DEMAND = /\b(never|not|no longer|don['’]t|older|formerly|nie|nicht|kein\w*|früher\w*)\b/i;
+// A sentence that forbids or replaces the old way, or only recalls it, is not the old
+// rule. A bare "not"/"nicht" elsewhere in the sentence must not hide one.
+const NOT_A_DEMAND = [
+  /\b(never|not|don['’]t)\s+(append|add|write|put)\s+(a |the |any |your )?(plan\b|section\b|it\b|`|#)/i,
+  /\b(never|not)\s+(in|into)\s+(the )?(ticket\b|body\b|description\b)/i,
+  /\b(no longer|instead of|rather than|older|formerly)\b/i,
+  /\b(nie|niemals|nicht)\s+(mehr\s+)?(in|im)\b/i,
+  /\b(kein(e|en)?\s+(Plan|Abschnitt)|statt|anstatt|früher\w*)/i,
+];
 
 /** Line numbers (1-based) where `text` still demands the plan in the ticket body. */
 export function findOutdatedPlanRules(text: string): number[] {
   return text.split('\n').flatMap((line, i) =>
-    line.split(/(?<=[.!?;])\s+/).some((s) => !NOT_A_DEMAND.test(s) && OLD_PLAN_RULE.some((re) => re.test(s)))
+    line.split(/(?<=[.!?;])\s+/).some((s) => !NOT_A_DEMAND.some((re) => re.test(s)) && OLD_PLAN_RULE.some((re) => re.test(s)))
       ? [i + 1]
       : [],
   );
@@ -278,16 +285,17 @@ export function copyTree(srcDir: string, destDir: string): { path: string; statu
 /**
  * KDO-183: does git ignore the files init writes under `.claude/hooks/` while
  * `.claude/settings.json` stays versionable? Then a hook entry in settings.json
- * would point at a script a fresh clone does not have. Uses `git check-ignore`;
- * any failure (no git binary, not a real repo) counts as "not ignored".
+ * would point at a script a fresh clone does not have. Uses `git check-ignore`
+ * WITH the index: a tracked file (`git add -f`) is in every clone and so not
+ * ignored. init deletes on a "yes", so any failure (no git binary, not a real
+ * repo) counts as "no".
  */
 export function hookFilesIgnored(target: string): boolean {
   if (!gitWorkTreeRoot(target)) return false;
-  const ignored = (p: string): boolean => {
-    const r = spawnSync('git', ['check-ignore', '-q', '--no-index', p], { cwd: target, stdio: 'ignore' });
-    return r.status === 0;
-  };
-  return ignored('.claude/hooks/kando-workflow.mjs') && !ignored('.claude/settings.json');
+  // check-ignore exits 0 = ignored, 1 = not ignored, anything else = error.
+  const check = (p: string): number | null =>
+    spawnSync('git', ['check-ignore', '-q', p], { cwd: target, stdio: 'ignore' }).status;
+  return check('.claude/hooks/kando-workflow.mjs') === 0 && check('.claude/settings.json') === 1;
 }
 
 export function formatInitReport(report: InitReport, opts: { verbose?: boolean } = {}): string {
