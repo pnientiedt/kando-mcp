@@ -135,6 +135,12 @@ export const LOOP_TOOL_PERMISSIONS = [
   'mcp__kando__upload_image',
 ];
 
+/**
+ * The loop reports its end to the Kando-Suite with this one command (KDO-214); a
+ * prompt there would leave an unattended run hanging. Nothing else of `kando-suite`.
+ */
+export const LOOP_END_PERMISSIONS = ['Bash(kando-suite loop ended *)', 'PowerShell(kando-suite loop ended *)'];
+
 /** Add tool permissions to settings.permissions.allow. Idempotent; preserves everything else. */
 export function ensureToolPermissions(settings: any, tools: string[]): any {
   const out = settings && typeof settings === 'object' ? { ...settings } : {};
@@ -176,7 +182,36 @@ export type InitReport = {
   deliveryUnfilledRepos?: string[];
   /** KDO-183: git ignores the hook files while settings.json is versioned; the hook went to settings.local.json. */
   hookIgnored?: { exception: string };
+  /** KDO-214: the hook was also in the versioned settings.json and was removed there. */
+  sharedHookRemoved?: boolean;
+  /** KDO-214: places where a CLAUDE.md still demands the plan in the ticket body. */
+  outdatedRules?: { path: string; line: number }[];
 };
+
+// The rule from before comments existed: the plan as a section of the ticket body.
+const OLD_PLAN_RULE = [
+  /🤖\s*Claude\s*[—–-]+\s*Plan\b/,
+  /\bPlan\b.{0,60}?\b(im|in den|in the)\s+(Ticket-?(Text|Body)\b|ticket(['’]s)? (body|description)\b)/i,
+  /\bticket(['’]s)? (body|description)\b.{0,60}?\bplan section\b/i,
+];
+// A sentence that forbids or replaces the old way, or only recalls it, is not the old
+// rule. A bare "not"/"nicht" elsewhere in the sentence must not hide one.
+const NOT_A_DEMAND = [
+  /\b(never|not|don['’]t)\s+(append|add|write|put)\s+(a |the |any |your )?(plan\b|section\b|it\b|`|#)/i,
+  /\b(never|not)\s+(in|into)\s+(the )?(ticket\b|body\b|description\b)/i,
+  /\b(no longer|instead of|rather than|older|formerly)\b/i,
+  /\b(nie|niemals|nicht)\s+(mehr\s+)?(in|im)\b/i,
+  /\b(kein(e|en)?\s+(Plan|Abschnitt)|statt|anstatt|früher\w*)/i,
+];
+
+/** Line numbers (1-based) where `text` still demands the plan in the ticket body. */
+export function findOutdatedPlanRules(text: string): number[] {
+  return text.split('\n').flatMap((line, i) =>
+    line.split(/(?<=[.!?;])\s+/).some((s) => !NOT_A_DEMAND.some((re) => re.test(s)) && OLD_PLAN_RULE.some((re) => re.test(s)))
+      ? [i + 1]
+      : [],
+  );
+}
 
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 
@@ -250,16 +285,17 @@ export function copyTree(srcDir: string, destDir: string): { path: string; statu
 /**
  * KDO-183: does git ignore the files init writes under `.claude/hooks/` while
  * `.claude/settings.json` stays versionable? Then a hook entry in settings.json
- * would point at a script a fresh clone does not have. Uses `git check-ignore`;
- * any failure (no git binary, not a real repo) counts as "not ignored".
+ * would point at a script a fresh clone does not have. Uses `git check-ignore`
+ * WITH the index: a tracked file (`git add -f`) is in every clone and so not
+ * ignored. init deletes on a "yes", so any failure (no git binary, not a real
+ * repo) counts as "no".
  */
 export function hookFilesIgnored(target: string): boolean {
   if (!gitWorkTreeRoot(target)) return false;
-  const ignored = (p: string): boolean => {
-    const r = spawnSync('git', ['check-ignore', '-q', '--no-index', p], { cwd: target, stdio: 'ignore' });
-    return r.status === 0;
-  };
-  return ignored('.claude/hooks/kando-workflow.mjs') && !ignored('.claude/settings.json');
+  // check-ignore exits 0 = ignored, 1 = not ignored, anything else = error.
+  const check = (p: string): number | null =>
+    spawnSync('git', ['check-ignore', '-q', p], { cwd: target, stdio: 'ignore' }).status;
+  return check('.claude/hooks/kando-workflow.mjs') === 0 && check('.claude/settings.json') === 1;
 }
 
 export function formatInitReport(report: InitReport, opts: { verbose?: boolean } = {}): string {
@@ -297,6 +333,16 @@ export function formatInitReport(report: InitReport, opts: { verbose?: boolean }
     lines.push(
       `Hook: git ignores .claude/hooks/, so the workflow hook was registered in .claude/settings.local.json (not versioned) instead of settings.json.`,
       `To share it with the repo, add this exception to your .gitignore (init does not change it): ${report.hookIgnored.exception}`,
+    );
+  }
+  if (report.sharedHookRemoved) {
+    lines.push(
+      'Hook: removed the Kando workflow hook from .claude/settings.json (its script is missing in a fresh clone, and it would run twice here).',
+    );
+  }
+  for (const r of report.outdatedRules ?? []) {
+    lines.push(
+      `Outdated rule: ${r.path}:${r.line} wants the plan in the ticket body; the Kando hook wants it as a comment. Please update it (init does not change it).`,
     );
   }
   if (report.projectRepos?.length) {
@@ -395,6 +441,28 @@ function projectHookCommand(script: string): string {
 }
 
 /**
+ * Drop every kando workflow hook from UserPromptSubmit. Other hooks and keys stay;
+ * entries and containers emptied BY this are removed.
+ */
+export function removeWorkflowHook(settings: any): any {
+  const isKando = (h: any): boolean => String(h.command ?? '').includes('kando-workflow');
+  const list: any[] = settings?.hooks?.UserPromptSubmit;
+  if (!Array.isArray(list) || !list.some((e) => (e.hooks ?? []).some(isKando))) return settings;
+  const kept = list.flatMap((e) => {
+    if (!(e.hooks ?? []).some(isKando)) return [e];
+    const rest = e.hooks.filter((h: any) => !isKando(h));
+    return rest.length ? [{ ...e, hooks: rest }] : [];
+  });
+  const out = { ...settings };
+  const hooks = { ...out.hooks };
+  if (kept.length) hooks.UserPromptSubmit = kept;
+  else delete hooks.UserPromptSubmit;
+  if (Object.keys(hooks).length) out.hooks = hooks;
+  else delete out.hooks;
+  return out;
+}
+
+/**
  * Strip what init now writes to the versioned settings.json out of the personal
  * settings.local.json: the kando MCP approval and the kando workflow hook. Other
  * entries (and other keys) stay; emptied containers are removed.
@@ -409,18 +477,7 @@ export function removeKandoFromLocal(settings: any): any {
     out.disabledMcpjsonServers = out.disabledMcpjsonServers.filter((s: string) => s !== 'kando');
     if (out.disabledMcpjsonServers.length === 0) delete out.disabledMcpjsonServers;
   }
-  if (out.hooks && Array.isArray(out.hooks.UserPromptSubmit)) {
-    const list = out.hooks.UserPromptSubmit.map((e: any) => ({
-      ...e,
-      hooks: (e.hooks ?? []).filter((h: any) => !String(h.command ?? '').includes('kando-workflow')),
-    })).filter((e: any) => e.hooks.length > 0);
-    const hooks = { ...out.hooks };
-    if (list.length) hooks.UserPromptSubmit = list;
-    else delete hooks.UserPromptSubmit;
-    if (Object.keys(hooks).length) out.hooks = hooks;
-    else delete out.hooks;
-  }
-  return out;
+  return removeWorkflowHook(out);
 }
 
 /**
@@ -553,14 +610,18 @@ export function init(targetDir: string, opts: { force?: boolean } = {}): InitRep
   const sharedPath = join(target, '.claude', 'settings.json');
   let shared = enableMcpServer(readJson(sharedPath), 'kando');
   const hookIgnored = hookFilesIgnored(target);
-  if (!hookIgnored) shared = ensureWorkflowHook(shared, hookCmd);
+  // An ignored hook script is missing in a fresh clone, so an older entry in the
+  // versioned file goes too (KDO-214).
+  const withHook = shared;
+  shared = hookIgnored ? removeWorkflowHook(shared) : ensureWorkflowHook(shared, hookCmd);
+  const sharedHookRemoved = hookIgnored && shared !== withHook;
   track(sharedPath, JSON.stringify(shared, null, 2) + '\n');
 
   const settingsPath = join(target, '.claude', 'settings.local.json');
   // Migration: older installs put those two entries here; drop them so the hook
   // does not run twice (settings merge across files).
   let settings = removeKandoFromLocal(readJson(settingsPath));
-  settings = ensureToolPermissions(settings, LOOP_TOOL_PERMISSIONS);
+  settings = ensureToolPermissions(settings, [...LOOP_TOOL_PERMISSIONS, ...LOOP_END_PERMISSIONS]);
   if (hookIgnored) settings = ensureWorkflowHook(settings, hookCmd);
   track(settingsPath, JSON.stringify(settings, null, 2) + '\n');
 
@@ -586,6 +647,9 @@ export function init(targetDir: string, opts: { force?: boolean } = {}): InitRep
       if (next.includes(DELIVERY_UNFILLED_MARK)) unfilledRepos.push(name);
     }
   }
+  const outdatedRules = ['CLAUDE.md', ...layout.subRepos.map((name) => `${name}/CLAUDE.md`)].flatMap((path) =>
+    findOutdatedPlanRules(readText(join(target, path))).map((line) => ({ path, line })),
+  );
   const projectRepos = layout.project
     ? layout.subRepos.map((name) => {
         const v = readInstalledVersion(join(target, name));
@@ -622,6 +686,8 @@ export function init(targetDir: string, opts: { force?: boolean } = {}): InitRep
     inGitRepo: gitWorkTreeRoot(target) !== null,
     ...(projectRepos ? { projectRepos } : {}),
     ...(hookIgnored ? { hookIgnored: { exception: '!.claude/hooks/' } } : {}),
+    ...(sharedHookRemoved ? { sharedHookRemoved } : {}),
+    ...(outdatedRules.length ? { outdatedRules } : {}),
     ...(unfilledRepos.length ? { deliveryUnfilledRepos: unfilledRepos } : {}),
     ...(unfilled ? { deliveryUnfilled: { heading: findDeployHeading(claudeMd) } } : {}),
   };

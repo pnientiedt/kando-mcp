@@ -19,7 +19,7 @@ npx kando-mcp init
 
 Then **restart Claude Code** in that directory. Confirm it works by asking Claude to “list my Kando boards”.
 
-`init` writes `.mcp.json` (pointing at `npx kando-mcp serve`), drops the `kando` skills/commands + a workflow hook into `.claude/`, and approves the server in `.claude/settings.local.json`. It never commits secrets.
+`init` writes `.mcp.json` (pointing at `npx kando-mcp serve`), drops the `kando` skills/commands + a workflow hook into `.claude/`, and approves the server in `.claude/settings.json`. The loop's tool permissions, including `kando-suite loop ended` (Bash and PowerShell), go into the personal `.claude/settings.local.json`. If git ignores `.claude/hooks/`, the workflow hook is registered there too, and an older entry in `settings.json` is removed. It never commits secrets.
 
 **Install where you start the agent, not at the repo root.** The target is a Claude *project* directory, so a package inside a monorepo works: `cd packages/api && npx kando-mcp init` installs there and nowhere else. Git is not required at all — only `/kando-loop` needs a repo, and it needs one at run time. Inside a work tree `init` also adds `.claude/settings.local.json` to that directory's own `.gitignore`; outside one there is nothing to ignore and no `.gitignore` is created.
 
