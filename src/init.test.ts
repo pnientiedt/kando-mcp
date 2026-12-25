@@ -11,6 +11,7 @@ import {
   ensureWorkflowHook,
   ensureToolPermissions,
   LOOP_TOOL_PERMISSIONS,
+  findOutdatedPlanRules,
   ensureLoopAuthorization,
   relTargets,
   mcpServerEntry,
@@ -1000,4 +1001,119 @@ describe('init: worktree-safe hook command (KDO-187)', () => {
       expect(readFileSync(file, 'utf8')).toBe(text);
     });
   }
+});
+
+describe('init: end-of-loop command is pre-granted (KDO-214, V-169)', () => {
+  it('allows kando-suite loop ended for Bash and PowerShell, and nothing wider', () => {
+    const d = mkdtempSync(join(tmpdir(), 'kando-init214a-'));
+    init(d);
+    init(d);
+    const allow: string[] = JSON.parse(readFileSync(join(d, '.claude', 'settings.local.json'), 'utf8')).permissions.allow;
+    expect(allow.filter((a) => a.includes('kando-suite'))).toEqual([
+      'Bash(kando-suite loop ended *)',
+      'PowerShell(kando-suite loop ended *)',
+    ]);
+  });
+});
+
+describe('init: ignored hooks with an old entry in settings.json (KDO-214, V-200)', () => {
+  const j = (p: string) => JSON.parse(readFileSync(p, 'utf8'));
+  const foreign = { type: 'command', command: 'node .claude/hooks/other.mjs' };
+  const old = { type: 'command', command: 'node .claude/hooks/kando-workflow.mjs' };
+  const kandoHooks = (s: any): number =>
+    Object.values(s.hooks ?? {}).flat().flatMap((e: any) => e.hooks).filter((h: any) => h.command.includes('kando-workflow')).length;
+  const project = (gitignore: string) => {
+    const d = mkdtempSync(join(tmpdir(), 'kando-init214b-'));
+    execFileSync('git', ['init', '-q'], { cwd: d });
+    mkdirSync(join(d, '.claude'));
+    writeFileSync(join(d, '.gitignore'), gitignore);
+    writeFileSync(
+      join(d, '.claude', 'settings.json'),
+      JSON.stringify({
+        model: 'sonnet',
+        hooks: {
+          UserPromptSubmit: [{ hooks: [foreign, old] }, { hooks: [old] }],
+          Stop: [{ hooks: [foreign] }],
+        },
+      }),
+    );
+    return d;
+  };
+
+  it('leaves exactly one kando hook, in settings.local.json, and keeps everything else', () => {
+    const d = project('.claude/*\n!.claude/settings.json\n');
+    const report = init(d);
+    const shared = j(join(d, '.claude', 'settings.json'));
+    const local = j(join(d, '.claude', 'settings.local.json'));
+    expect(kandoHooks(shared)).toBe(0);
+    expect(kandoHooks(local)).toBe(1);
+    expect(shared.hooks).toEqual({ UserPromptSubmit: [{ hooks: [foreign] }], Stop: [{ hooks: [foreign] }] });
+    expect(shared.model).toBe('sonnet');
+    expect(formatInitReport(report)).toMatch(/removed the Kando workflow hook from \.claude\/settings\.json/);
+  });
+
+  it('is idempotent and reports the removal only once', () => {
+    const d = project('.claude/hooks/\n');
+    init(d);
+    const read = () => ['settings.json', 'settings.local.json'].map((f) => readFileSync(join(d, '.claude', f), 'utf8'));
+    const before = read();
+    const report = init(d);
+    expect(read()).toEqual(before);
+    expect(formatInitReport(report)).not.toMatch(/removed the Kando workflow hook/);
+  });
+
+  it('keeps the hook in settings.json when the hook files are not ignored', () => {
+    const d = project('');
+    const report = init(d);
+    expect(kandoHooks(j(join(d, '.claude', 'settings.json')))).toBe(1);
+    expect(kandoHooks(j(join(d, '.claude', 'settings.local.json')))).toBe(0);
+    expect(formatInitReport(report)).not.toMatch(/removed the Kando workflow hook/);
+  });
+});
+
+describe('init: hint about the old "plan in the ticket body" rule (KDO-214, V-202)', () => {
+  const oldRule =
+    '**Ticket record-then-code gate**: before ANY repo Edit/Write for a ticket `KEY-N`, its body must hold a `## 🤖 Claude — Plan` section and it must be in the in-progress column.';
+  const newRule =
+    "Before ANY repo Edit/Write it must carry a comment opening with `plan`. The ticket body stays the human's — never append plan or done sections to it.";
+
+  it('finds the old rule with its line, in English and German, also with CRLF', () => {
+    expect(findOutdatedPlanRules(`# x\r\n\r\n${oldRule}\r\n`)).toEqual([3]);
+    expect(findOutdatedPlanRules('append a "## 🤖 Claude — Plan" section to its body')).toEqual([1]);
+    expect(findOutdatedPlanRules('a\nDer Plan gehört in den Ticket-Text.')).toEqual([2]);
+    expect(findOutdatedPlanRules(`MCP server: no backend change. ${oldRule}`)).toEqual([1]);
+  });
+
+  it('stays silent for the current rule and for text that forbids or only recalls the old one', () => {
+    for (const text of [
+      newRule,
+      'add_comment(KEY-N) with your plan, opening the comment with "plan" (leave the body alone — it is the human\'s spec)',
+      'Older tickets carry `## 🤖 Claude — Plan` sections in their bodies.',
+      'Keinen Plan in den Ticket-Text schreiben.',
+      'Der Plan steht nie im Ticket-Text.',
+    ]) {
+      expect(findOutdatedPlanRules(text)).toEqual([]);
+    }
+  });
+
+  it('names file and line and leaves the rule as it is', () => {
+    const d = mkdtempSync(join(tmpdir(), 'kando-init214c-'));
+    writeFileSync(join(d, 'CLAUDE.md'), `# x\n\n${oldRule}\n`);
+    const out = formatInitReport(init(d));
+    expect(out).toContain('CLAUDE.md:3');
+    expect(readFileSync(join(d, 'CLAUDE.md'), 'utf8')).toContain(oldRule);
+  });
+
+  it('checks the repos of a project folder too', () => {
+    const d = mkdtempSync(join(tmpdir(), 'kando-init214d-'));
+    mkdirSync(join(d, 'app', '.git'), { recursive: true });
+    writeFileSync(join(d, 'app', 'CLAUDE.md'), `${oldRule}\n`);
+    expect(formatInitReport(init(d))).toContain('app/CLAUDE.md:1');
+  });
+
+  it('gives no hint without the old rule', () => {
+    const d = mkdtempSync(join(tmpdir(), 'kando-init214e-'));
+    writeFileSync(join(d, 'CLAUDE.md'), `${newRule}\n`);
+    expect(formatInitReport(init(d))).not.toMatch(/Outdated rule/);
+  });
 });

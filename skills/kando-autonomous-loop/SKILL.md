@@ -99,7 +99,7 @@ If the header is missing when you resume, rebuild it: `get_board` per board, `gi
 
 ### Ending the run
 
-When the selection is exhausted or stalled and the exit flush is done (or skipped as empty), read `finish.md`: the final re-check (a fresh `next_task` — never end on a cached "nothing left"), the final summary, and the retire step (read `retire-branch.md`). Max-tasks, the circuit breaker and a red flush skip the re-check.
+Every final stop (exhausted, stalled, max-tasks, circuit breaker, red flush): after its flush, read `finish.md` — re-check (never end on a cached "nothing left"), retire (read `retire-branch.md`), report to the Kando-Suite, summary.
 
 ## Batching and the flush
 

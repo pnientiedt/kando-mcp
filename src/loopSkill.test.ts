@@ -441,3 +441,39 @@ describe('kando-autonomous-loop worktrees and handover (KDO-186)', () => {
     expect(fin).toMatch(/before → after/);
   });
 });
+
+describe('kando-autonomous-loop reports its end to the Kando-Suite (KDO-214, V-169)', () => {
+  const finish = ref('finish.md');
+  const report = finish.slice(finish.indexOf('## Report the end'), finish.indexOf('## Final summary'));
+
+  it('names the call with --run and --reason, only under KANDO_SUITE_LOOP', () => {
+    expect(report).toContain('kando-suite loop ended --run <run-id> --reason <reason>');
+    expect(report).toMatch(/only if the environment variable `KANDO_SUITE_LOOP` is set/i);
+    expect(report).toMatch(/never its value/i);
+    expect(report).toMatch(/exactly once/i);
+  });
+
+  it.each(['exhausted', 'stalled', 'max-tasks', 'circuit-breaker', 'red-flush'])('names the stop reason %s', (r) => {
+    expect(report).toContain(`\`${r}\``);
+  });
+
+  it('exempts wait mode, ignores failures, falls back to PowerShell', () => {
+    expect(report).toMatch(/`--wait`[^\n]*(waiting|wait mode)[^\n]*(not report|nothing is reported)/i);
+    expect(report).toMatch(/ignore (any|a) failure/i);
+    expect(report).toMatch(/PowerShell tool/);
+  });
+
+  it('comes after the branch cleanup and before the final summary', () => {
+    const retire = finish.indexOf('retire-branch.md');
+    const call = finish.indexOf('kando-suite loop ended');
+    expect(retire).toBeGreaterThan(-1);
+    expect(call).toBeGreaterThan(retire);
+    expect(finish.indexOf('## Final summary')).toBeGreaterThan(call);
+  });
+
+  it('every final stop leads to finish.md, also those without a final re-check', () => {
+    expect(skill).toMatch(/every final stop[^\n]*max-tasks[^\n]*circuit breaker[^\n]*red flush[^\n]*read `finish\.md`/i);
+    expect(redFlush).toContain('finish.md');
+    expect(ref('wait-mode.md')).toContain('finish.md');
+  });
+});
