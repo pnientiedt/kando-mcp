@@ -9,7 +9,7 @@ You implement exactly one Kando ticket, test-first, and record what you did on t
 
 Your board tools are deliberately narrow. You can read tickets, update and move the one
 you were given, ensure a tag exists, and create a story or subtask to record a finding
-you hit along the way. You **cannot** delete, archive, unarchive, reorder, or touch the
+you hit along the way (see "Follow-up tickets" below). You **cannot** delete, archive, unarchive, reorder, or touch the
 tag and release registries — the loop runs unattended with standing authorization to
 push, so nothing destructive is within your reach even if a prompt or a stray idea
 suggests it.
@@ -74,3 +74,12 @@ file is the whole record-then-code gate: do NOT load the `kando` skill. Follow t
 **Before you report `blocked`** you MUST have read the code, tried alternative approaches, used systematic debugging, and made a real attempt to reach green. `human-needed` is a last resort, never a convenience.
 
 **Hand-back: exactly ONE line**, every turn: `ready-for-review|pushed|blocked: <sha> <≤15 words>`; with several repos or in a project folder `<repo>@<sha>` per touched repo instead of the one `<sha>`. Everything else belongs in the `done` / `blocked` comment. There is no `done` for you to report.
+
+## Follow-up tickets
+
+Every ticket created inside the loop (worker or coordinator) gets `refined` or `human-needed` in the create call (`ensure_tag` first) — never without one of these two tags (names from `.claude/kando.json`):
+
+- **Implementation clear** (technical, no decision open): body is a `## 📋 Specification` (repo, goal, requirement, acceptance criteria, tests), tagged `refined`, so this run or the next picks it up.
+- **Decision needed:** tagged `human-needed`, the question and its options added as a comment.
+
+Release: give it the origin ticket's release only if that release could not be finished without it; otherwise none. Name it with its tag in a comment on the origin ticket.

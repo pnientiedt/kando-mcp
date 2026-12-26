@@ -28,7 +28,7 @@ kando-suite loop ended --run <run-id> --reason <reason>
 
 ## Final summary
 
-Final summary: cumulative counts of done / human-needed / skipped, the stop reason, and — if a limit tripped mid-run — which target it stopped on. Also report the **loop branch name and whether it was deleted** (and if it was kept, why), the **batches shipped** (merge sha per batch), and any tickets left `pending-ship`. **If the selection ended `stalled` rather than `exhausted`, add a "left unworked" line**: the count, and per ticket its reason (`blocked`, assigned to a human, `snoozed`, `human-needed`, not refined). A run that stalls on a target never simply reports success.
+Final summary: cumulative counts of done / human-needed / skipped, the stop reason, and — if a limit tripped mid-run — which target it stopped on. Also report the **loop branch name and whether it was deleted** (and if it was kept, why), the **batches shipped** (merge sha per batch), and any tickets left `pending-ship`. List the **new tickets** the run created (yours, and those the workers' comments name), each with `KEY-N`, title and tag (`refined` / `human-needed`). **If the selection ended `stalled` rather than `exhausted`, add a "left unworked" line**: the count, and per ticket its reason (`blocked`, assigned to a human, `snoozed`, `human-needed`, not refined). A run that stalls on a target never simply reports success.
 
 ## Handover block
 

@@ -386,3 +386,12 @@ Dispatch a FRESH general-purpose subagent (it did NOT write this code) with:
 - Never skip TDD when the change is testable; never accept a false "no testable surface" exemption.
 - Never push a red build. Never mark `done` on a red or malformed verification. Never work a ticket assigned to a human. Never lower the `human-needed` bar to skip hard work.
 - **Never start a NEW ticket while a flush is red.** The only thing that may follow a red flush is a bounded fixer — two at most — and then a revert and a stop.
+
+## Follow-up tickets
+
+Every ticket created inside the loop (worker or coordinator) gets `refined` or `human-needed` in the create call (`ensure_tag` first) — never without one of these two tags (names from `.claude/kando.json`):
+
+- **Implementation clear** (technical, no decision open): body is a `## 📋 Specification` (repo, goal, requirement, acceptance criteria, tests), tagged `refined`, so this run or the next picks it up.
+- **Decision needed:** tagged `human-needed`, the question and its options added as a comment.
+
+Release: give it the origin ticket's release only if that release could not be finished without it; otherwise none. Name it with its tag in a comment on the origin ticket.
