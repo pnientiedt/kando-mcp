@@ -603,3 +603,29 @@ describe('cut tickets large, split only where necessary (KDO-218, V-230)', () =>
     });
   }
 });
+
+describe('extending a follow-up ticket is bounded and safe (KDO-218 review)', () => {
+  const root = join(__dirname, '..');
+  const worker = read(join(root, 'agents', 'kando-worker.md'));
+  const flat = (text: string) => text.replace(/\s+/g, ' ');
+
+  it('the worker agent names the exception where it limits updates', () => {
+    expect(flat(worker.slice(0, worker.indexOf('## Your contract'))))
+      .toMatch(/update and move the one you were given \(one exception: extending a follow-up ticket/i);
+  });
+
+  for (const [name, text] of [['loop skill', skill], ['worker agent', worker]] as const) {
+    it(`${name} limits which ticket may be extended and keeps its body`, () => {
+      expect(text).toMatch(/loop[- ](itself )?created/i);
+      expect(text).toMatch(/same tag, repo and release/i);
+      expect(text).toMatch(/`get_ticket`[^\n]*(full|whole)[^\n]*body plus the addition/i);
+      expect(text).toMatch(/(else|otherwise) create/i);
+    });
+  }
+
+  it.each(['commands', join('.claude', 'commands')])('%s/kando-brainstorm.md uses the new wording', (dir) => {
+    const cmd = read(join(root, dir, 'kando-brainstorm.md'));
+    expect(cmd).not.toMatch(/genuinely warranted/i);
+    expect(cmd).toMatch(/only where really necessary/i);
+  });
+});

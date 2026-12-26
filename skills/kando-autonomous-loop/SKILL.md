@@ -128,20 +128,20 @@ A **flush** is the only thing that ships: merge the loop branch into `<base>`, p
 
 Every ticket created inside the loop (worker or coordinator) gets `refined` or `human-needed` in the create call (`ensure_tag` first) — never without one of these two tags (names from `.claude/kando.json`):
 
-Related findings of one run share one follow-up, not many small ones: `search_tickets` the run-id (named in each follow-up body) and extend an unstarted one with the same tag.
+Related findings of one run share one follow-up, not many small ones: `search_tickets` the run-id (named in each follow-up body); extend a loop-created, unstarted one of the same tag, repo and release (`get_ticket`, send full body plus the addition), else create one.
 
-- **Implementation clear** (technical, no decision open): body is a `## 📋 Specification` (repo, goal, requirement, acceptance criteria, tests), tagged `refined`, so any run picks it up.
+- **Implementation clear** (technical, no decision open): body is a `## 📋 Specification` (repo, goal, requirement, acceptance criteria, tests), tagged `refined`.
 - **Decision needed:** tagged `human-needed`, the question and its options added as a comment.
 
 Release: give it the origin ticket's release only if that release could not be finished without it; otherwise none. Name it with its tag in a comment on the origin ticket.
 
 ## Model tiering
 
-Workers, reviewers and the coordinator all run on **`model: sonnet`** (the coordinator via `/kando-loop` command frontmatter; change `model:` in `.claude/commands/kando-loop.md`, or `inherit`, to override). **Never drop the reviewer to `haiku`** — the review gate must catch trivial or gamed tests.
+Workers, reviewers and the coordinator all run on **`model: sonnet`** (the coordinator via `/kando-loop` command frontmatter; change `model:` in `.claude/commands/kando-loop.md`, or `inherit`, to override). **Never drop the reviewer to `haiku`**.
 
 ## Agent types
 
-`kando-mcp init` installs `kando-worker` and `kando-reviewer` into `.claude/agents/`, tool-restricted for blast radius, not tokens. If a type is unavailable (`Agent type not found`: older `init`, or session started before install), re-dispatch that one agent as `general-purpose`.
+`kando-mcp init` installs `kando-worker` and `kando-reviewer` into `.claude/agents/`, tool-restricted for blast radius. If a type is unavailable (`Agent type not found`: older `init`, or session started before install), re-dispatch that one agent as `general-purpose`.
 
 ## Worker dispatch (one ticket; hands back at the review gate)
 
