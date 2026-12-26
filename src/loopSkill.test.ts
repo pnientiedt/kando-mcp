@@ -493,3 +493,51 @@ describe('kando-autonomous-loop end report: remaining stops (KDO-214 review)', (
     expect(ref('retire-branch.md')).toMatch(/max-tasks/);
   });
 });
+
+describe('follow-up tickets are never created untagged (KDO-216, V-228)', () => {
+  const worker = read(join(__dirname, '..', 'agents', 'kando-worker.md'));
+  const finish = ref('finish.md');
+  const section = (text: string) => text.match(/^## Follow-up tickets\n([\s\S]*?)(?=^## |(?![\s\S]))/m)?.[1] ?? '';
+
+  for (const [name, text] of [['skill', skill], ['worker agent', worker]] as const) {
+    describe(name, () => {
+      const rule = section(text);
+
+      it('tags a clear follow-up refined, with a Specification', () => {
+        expect(rule).toMatch(/implementation clear[^\n]*## 📋 Specification[^\n]*`refined`/i);
+        for (const w of ['repo', 'goal', 'requirement', 'acceptance criteria', 'tests']) {
+          expect(rule.toLowerCase()).toContain(w);
+        }
+      });
+
+      it('tags an open decision human-needed, with question and options as a comment', () => {
+        expect(rule).toMatch(/decision needed[^\n]*`human-needed`[^\n]*question[^\n]*options[^\n]*comment/i);
+      });
+
+      it('never creates one without a tag', () => {
+        expect(rule).toMatch(/never without one of (the|these) two tags/i);
+        expect(rule).toContain('.claude/kando.json');
+      });
+
+      it('inherits the release only when the release could not finish otherwise', () => {
+        expect(rule).toMatch(/release[^\n]*only if that release could not be finished without it[^\n]*otherwise (no release|none)/i);
+      });
+    });
+  }
+
+  it('skill rule binds worker and coordinator', () => {
+    expect(section(skill)).toMatch(/worker or (you|coordinator)/i);
+  });
+
+  it('final summary names the newly created tickets with their tag', () => {
+    const summary = finish.slice(finish.indexOf('## Final summary'), finish.indexOf('## Handover block'));
+    expect(summary).toMatch(/new tickets[^\n]*(created)[^\n]*`refined`[^\n]*`human-needed`/i);
+  });
+
+  it('the repo copies under .claude/ carry the rule too', () => {
+    const copy = (p: string) => read(join(__dirname, '..', '.claude', p));
+    expect(section(skill)).not.toBe('');
+    expect(section(copy('skills/kando-autonomous-loop/SKILL.md')).trim()).toBe(section(skill).trim());
+    expect(section(copy('agents/kando-worker.md')).trim()).toBe(section(worker).trim());
+  });
+});

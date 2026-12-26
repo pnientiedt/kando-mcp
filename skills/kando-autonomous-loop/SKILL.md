@@ -5,18 +5,13 @@ description: Use when asked to autonomously work one or more Kando targets — b
 
 # Kando autonomous work loop
 
-Work one or more Kando **targets** (board keys and/or `KEY-N` stories/subtasks) autonomously: a **coordinator loop** dispatches a **fresh worker subagent per ticket**, gates each ticket behind TDD and an **independent review**, and continues until nothing workable remains — across every target given, in order. Running `/kando-loop` authorizes spawning worker + reviewer subagents for this task.
+Work Kando **targets** autonomously: a **coordinator loop** dispatches a **fresh worker subagent per ticket**, gates each ticket behind TDD and an **independent review**, and continues until nothing workable remains — across every target given, in order. Running `/kando-loop` authorizes spawning worker + reviewer subagents for this task.
 
 **Work is ticket-at-a-time; shipping is batch-at-a-time.** Tickets accumulate on a `kando-loop/<run-id>` branch (one per touched repo); the coordinator merges to the **base branch** and verifies once per **batch** — normally a completed story. See "Batching and the flush".
 
-**`<base>` means the branch you resolved at run start — never assume `main`.**
-
-**BACKGROUND:** the record-then-code gate and TDD contract live in `agents/kando-worker.md`.
-
-
 ## Coordinator loop
 
-Arguments: **targets** (board keys and/or `KEY-N` stories/subtasks) plus two optional flags — `--run <id>` and `--wait`. Take the flags out of the list first. You never implement or review. **Safety counters are cumulative across the whole run.**
+Arguments: **targets** (board keys and/or `KEY-N` stories/subtasks) plus optional flags — `--run <id>` and `--wait`. Take the flags out of the list first. You never implement or review. **Safety counters are cumulative across the whole run.**
 
 - **`--run <id>`**: the run id is given from outside (the suite maps branches to the run); use it verbatim as `<run-id>`. Without it, `<run-id>` is a `YYYYMMDD-HHMMSS` timestamp.
 - **`--wait`**: nothing workable → don't stop. Read `wait-mode.md`.
@@ -43,7 +38,7 @@ If that fails, run `git remote set-head origin -a` and retry; with no `origin` a
 - Then `git worktree add -b kando-loop/<run-id> <worktree> origin/<base>` (`multi-repo.md`). Dispatches name it as cwd.
 - **One branch per repo serves the whole run**, across all boards. After each green flush it is fast-forwarded to `origin/<base>`. At the end it is deleted — read `retire-branch.md` then.
 
-**On each board's first ticket, call `get_board` once** with **`fields: ["board"]`** and cache the in-progress column and the last column **per board**. `assignee: "me"` resolves to the bot, so no userSub is needed.
+**On each board's first ticket, call `get_board` once** with **`fields: ["board"]`** and cache the in-progress column and the last column **per board**.
 
 Restate the cache as a compact run header at the top of **every** turn:
 
@@ -65,7 +60,7 @@ If the header is missing when you resume, rebuild it: `get_board` per board, `gi
    - **Empty list** → **exhausted**: **flush, then the final re-check** (`finish.md`); only if that comes back empty retire the branch(es) and stop (or, with `--wait`, wait).
    - **Non-empty list** → **stalled**: record tickets and reasons for the final summary; same control flow as exhausted. **Never retry a stalled selection.**
 
-   An unresolved `blockedBy` is normal — the blocker is often a ticket this loop is about to finish. Never clear someone's `blockedBy`.
+   Never clear someone's `blockedBy`.
 2. Enforce safety BEFORE dispatching (cumulative):
    - If `done + human-needed ≥ 25` → **flush, then stop (max-tasks)**.
    - If the last **3** results in a row were `human-needed` → **flush, then stop (circuit breaker)**.
@@ -129,6 +124,15 @@ A **flush** is the only thing that ships: merge the loop branch into `<base>`, p
 5. **Waiter exits `3`** → **stop the whole loop** via `finish.md` (malformed probe, or watch unavailable with no probe). Report the exit code and commands. **Never treat this as green.**
 6. **No verification command was composable** → skip step 2: do the step-3 writes immediately; the gate is the workers' green local builds.
 
+## Follow-up tickets
+
+Every ticket created inside the loop (worker or coordinator) gets `refined` or `human-needed` in the create call (`ensure_tag` first) — never without one of these two tags (names from `.claude/kando.json`):
+
+- **Implementation clear** (technical, no decision open): body is a `## 📋 Specification` (repo, goal, requirement, acceptance criteria, tests), tagged `refined`, so this run or the next picks it up.
+- **Decision needed:** tagged `human-needed`, the question and its options added as a comment.
+
+Release: give it the origin ticket's release only if that release could not be finished without it; otherwise none. Name it with its tag in a comment on the origin ticket.
+
 ## Model tiering
 
 Workers, reviewers and the coordinator all run on **`model: sonnet`** (the coordinator via `/kando-loop` command frontmatter; change `model:` in `.claude/commands/kando-loop.md`, or `inherit`, to override). **Never drop the reviewer to `haiku`** — judging trivial or gamed tests is exactly what the review gate exists for.
@@ -153,7 +157,7 @@ The contract (BLOCKING/ADVISORY, `review · pass N` comment) lives in `agents/ka
 
 > KEY-N | diff <base-sha>..HEAD (per repo: <repo>=<base-sha>) | pass N | prev-sha <previous pass HEAD> (pass ≥ 2)
 
-Same fallback: for `general-purpose`, read `agents/kando-reviewer.md` and pass its body plus that line. The reviewer must be a FRESH agent, never the implementer.
+Same fallback with `agents/kando-reviewer.md`.
 
 ## The `human-needed` bar is HIGH
 
@@ -170,12 +174,12 @@ Same fallback: for `general-purpose`, read `agents/kando-reviewer.md` and pass i
 ## Never
 
 - **Never mark a ticket done before its batch's merge commit is on `<base>` AND verification went green.** `pending-ship` is NOT done. Only **you** set done, at step 3 of a green flush
-- **Never let a worker push `<base>`.** Workers push `kando-loop/<run-id>` only.
-- **Never hardcode `main`, and never check out `<base>`.** `<base>` is resolved per repo at first touch; merge on a detached `origin/<base>`.
+- **Never let a worker push `<base>`.**
+- **Never hardcode `main`, and never check out `<base>`.**
 - **Never end a run on a cached "nothing left"** (`finish.md`).
 - **Never exit with work left on the branch** (every stop path flushes first, except after a red flush that reverted), **nor leave a merged loop branch or worktree behind** — retire per `retire-branch.md`, never `git branch -D`.
 - **Never flush mid-container-story**, nor ship a batch nobody would deploy on purpose.
 - Never ask for deploy authorization — `/kando-loop` is the standing authorization to push the loop branch, merge to `<base>`, and deliver as each repo describes.
-- Never push before the independent review passes (the reviewer is never the implementer).
+- Never push before the independent review passes.
 - Never skip TDD when testable, push a red build, mark done on a red or malformed verification, work a ticket assigned to a human, or lower the `human-needed` bar.
 - **Never start a NEW ticket while a flush is red.** Only a bounded fixer (two at most), then revert and stop.
