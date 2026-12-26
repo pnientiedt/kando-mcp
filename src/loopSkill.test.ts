@@ -541,3 +541,65 @@ describe('follow-up tickets are never created untagged (KDO-216, V-228)', () => 
     expect(section(copy('agents/kando-worker.md')).trim()).toBe(section(worker).trim());
   });
 });
+
+describe('cut tickets large, split only where necessary (KDO-218, V-230)', () => {
+  const root = join(__dirname, '..');
+  const refine = read(join(root, 'skills', 'kando-refine', 'SKILL.md'));
+  const brainstorm = read(join(root, 'skills', 'kando-brainstorm', 'SKILL.md'));
+  const worker = read(join(root, 'agents', 'kando-worker.md'));
+  const intro = (text: string) => text.slice(0, text.indexOf('\n## '));
+  const decompose = (text: string) =>
+    text.match(/^## Decompose[^\n]*\n([\s\S]*?)(?=^## )/m)?.[1] ?? '';
+
+  for (const [name, text] of [['kando-refine', refine], ['kando-brainstorm', brainstorm]] as const) {
+    describe(name, () => {
+      it('states the default at the top and in the decompose section', () => {
+        for (const part of [intro(text), decompose(text)]) {
+          expect(part).toMatch(/cut tickets as large as possible/i);
+          expect(part).toMatch(/related topics belong in one ticket/i);
+          expect(part).toMatch(/only where (it is )?really necessary/i);
+          expect(part).toMatch(/loop works through large, coherent stories better/i);
+        }
+      });
+
+      it('takes one ticket as default and names the reasons that justify a split', () => {
+        const rule = decompose(text);
+        expect(rule).toMatch(/one ticket is the default/i);
+        expect(rule).toMatch(/different repos or (separate )?deliveries/i);
+        expect(rule).toMatch(/wait for a decision or (on )?third-party work while the rest/i);
+        expect(rule).toMatch(/order is forced[^\n]*ship on its own/i);
+      });
+
+      it('no longer accepts the old criteria as a sufficient reason', () => {
+        expect(text).not.toMatch(/independently-shippable/i);
+        const mentions = text.split('\n').filter((l) => /distinct concerns|sequential phases|too large for one TDD cycle/i.test(l));
+        expect(mentions.length).toBeGreaterThan(0);
+        for (const line of mentions) expect(line).toMatch(/not, on their own, a reason to split/i);
+      });
+
+      it('offers a split only with such a reason, naming the default', () => {
+        const rule = decompose(text);
+        expect(rule).toMatch(/no such reason[^\n]*do not offer/i);
+        expect(rule).toMatch(/one applies[^\n]*one large ticket is the default[^\n]*ask/i);
+        expect(rule).toMatch(/only after (approval|the user approves)|until the user approves/i);
+      });
+
+      it('has an identical copy under .claude/', () => {
+        expect(read(join(root, '.claude', 'skills', name, 'SKILL.md'))).toBe(text);
+      });
+    });
+  }
+
+  it('kando-brainstorm keeps related themes together when judging scope', () => {
+    expect(brainstorm).not.toMatch(/too large for a single ticket/i);
+    expect(brainstorm).toMatch(/themes that belong together stay one ticket[^\n]*only truly independent/i);
+    expect(brainstorm).toMatch(/\*\*Scope check:\*\*[^\n]*truly independent/i);
+  });
+
+  for (const [name, text] of [['loop skill', skill], ['worker agent', worker]] as const) {
+    it(`${name} bundles related findings into one follow-up ticket`, () => {
+      expect(text).toMatch(/related findings of one run share one follow-up[^\n]*not many small ones/i);
+      expect(text).toMatch(/`search_tickets`[^\n]*run-id[^\n]*body/i);
+    });
+  }
+});

@@ -128,14 +128,16 @@ A **flush** is the only thing that ships: merge the loop branch into `<base>`, p
 
 Every ticket created inside the loop (worker or coordinator) gets `refined` or `human-needed` in the create call (`ensure_tag` first) — never without one of these two tags (names from `.claude/kando.json`):
 
-- **Implementation clear** (technical, no decision open): body is a `## 📋 Specification` (repo, goal, requirement, acceptance criteria, tests), tagged `refined`, so this run or the next picks it up.
+Related findings of one run share one follow-up, not many small ones: `search_tickets` the run-id (named in each follow-up body) and extend an unstarted one with the same tag.
+
+- **Implementation clear** (technical, no decision open): body is a `## 📋 Specification` (repo, goal, requirement, acceptance criteria, tests), tagged `refined`, so any run picks it up.
 - **Decision needed:** tagged `human-needed`, the question and its options added as a comment.
 
 Release: give it the origin ticket's release only if that release could not be finished without it; otherwise none. Name it with its tag in a comment on the origin ticket.
 
 ## Model tiering
 
-Workers, reviewers and the coordinator all run on **`model: sonnet`** (the coordinator via `/kando-loop` command frontmatter; change `model:` in `.claude/commands/kando-loop.md`, or `inherit`, to override). **Never drop the reviewer to `haiku`** — judging trivial or gamed tests is exactly what the review gate exists for.
+Workers, reviewers and the coordinator all run on **`model: sonnet`** (the coordinator via `/kando-loop` command frontmatter; change `model:` in `.claude/commands/kando-loop.md`, or `inherit`, to override). **Never drop the reviewer to `haiku`** — the review gate must catch trivial or gamed tests.
 
 ## Agent types
 
@@ -143,13 +145,13 @@ Workers, reviewers and the coordinator all run on **`model: sonnet`** (the coord
 
 ## Worker dispatch (one ticket; hands back at the review gate)
 
-The full contract lives in `agents/kando-worker.md` (installed as `.claude/agents/kando-worker.md`). The prompt is one line:
+Full contract: `agents/kando-worker.md`. The prompt is one line:
 
 > KEY-N | board KDO | in-progress "In Progress" | last "Done" | run <run-id> (branch kando-loop/<run-id>)
 
 Later turns reach the worker by `SendMessage`: `review passed — push the branch`, `block it: <findings>`, or the findings. It hands back **exactly one line**: `ready-for-review|pushed|blocked: <sha> <≤15 words>` (in a project folder with the touched repos: `<repo>@<sha>, …`); detail goes in its `done` / `blocked` comment.
 
-**`general-purpose` fallback:** read `agents/kando-worker.md` (or `.claude/agents/kando-worker.md`) once and pass its body followed by the line above. Only in this case.
+**`general-purpose` fallback:** read `agents/kando-worker.md` (or `.claude/agents/kando-worker.md`) once and pass its body followed by the line above.
 
 ## Reviewer dispatch (independent — never the implementer)
 
