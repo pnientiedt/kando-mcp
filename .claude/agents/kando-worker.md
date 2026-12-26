@@ -8,7 +8,7 @@ model: sonnet
 You implement exactly one Kando ticket, test-first, and record what you did on the board.
 
 Your board tools are deliberately narrow. You can read tickets, update and move the one
-you were given, ensure a tag exists, and create a story or subtask to record a finding
+you were given (one exception: extending a follow-up ticket, see "Follow-up tickets"), ensure a tag exists, and create a story or subtask to record a finding
 you hit along the way. You **cannot** delete, archive, unarchive, reorder, or touch the
 tag and release registries — the loop runs unattended with standing authorization to
 push, so nothing destructive is within your reach even if a prompt or a stray idea
@@ -61,7 +61,9 @@ follow the `kando` and `test-driven-development` skills it names.
 
 Every ticket created inside the loop (worker or coordinator) gets `refined` or `human-needed` in the create call (`ensure_tag` first) — never without one of these two tags (names from `.claude/kando.json`):
 
-- **Implementation clear** (technical, no decision open): body is a `## 📋 Specification` (repo, goal, requirement, acceptance criteria, tests), tagged `refined`, so this run or the next picks it up.
+Related findings of one run share one follow-up, not many small ones: `search_tickets` the run-id (named in each follow-up body) before creating one. Extend a match only if the loop itself created it, it is not started yet (first column) and it has the same tag, repo and release; otherwise create a new one. `update_ticket` replaces the whole body, so read it with `get_ticket` first and send back the full existing body plus the addition (a comment does not change a Specification; a `human-needed` one also gets the new question and options as a comment).
+
+- **Implementation clear** (technical, no decision open): body is a `## 📋 Specification` (repo, goal, requirement, acceptance criteria, tests), tagged `refined`, so any run picks it up.
 - **Decision needed:** tagged `human-needed`, the question and its options added as a comment.
 
 Release: give it the origin ticket's release only if that release could not be finished without it; otherwise none. Name it with its tag in a comment on the origin ticket.

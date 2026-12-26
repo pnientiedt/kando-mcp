@@ -7,6 +7,8 @@ description: You MUST use this before any creative work - creating features, bui
 
 Help turn ideas into fully formed designs through natural collaborative dialogue, then land the agreed design **on the board as a ticket** — the record the work is done from.
 
+**Cut tickets as large as possible.** Related topics belong in one ticket; break work into subtasks only where it is really necessary. The loop works through large, coherent stories better than many small ones.
+
 Start by understanding the current project context, then ask questions one at a time to refine the idea. Once you understand what you're building, present the design and get user approval.
 
 **REQUIRED BACKGROUND:** the `kando` skill (ticket model, `KEY-N`, tags, boards). Where `/kando-refine` sharpens a ticket that already exists, this skill runs the same dialogue **before any ticket exists** and creates one at the end.
@@ -30,7 +32,7 @@ You MUST create a task for each of these items and complete them in order:
 5. **Spec self-review** — check the drafted Specification for placeholders, contradictions, ambiguity, scope (see below)
 6. **Create the ticket** — `create_story` with a `## 📋 Specification` body, tagged `refined`
 7. **User reviews the ticket** — ask the user to read `KEY-N` before anything is built
-8. **Decompose into subtasks** — only when a breakdown is genuinely warranted, and only after the user agrees
+8. **Decompose into subtasks** — only where really necessary, and only after the user agrees
 9. **Hand off** — the ticket is the terminal state; offer `/kando-loop KEY-N`
 
 ## Process Flow
@@ -45,7 +47,7 @@ digraph kando_brainstorming {
     "Spec self-review\n(fix before writing)" [shape=box];
     "Create ticket (create_story)" [shape=box];
     "User reviews ticket?" [shape=diamond];
-    "Breakdown warranted?" [shape=diamond];
+    "Split really necessary?" [shape=diamond];
     "Create subtasks" [shape=box];
     "Hand off to /kando-loop" [shape=doublecircle];
 
@@ -58,9 +60,9 @@ digraph kando_brainstorming {
     "Spec self-review\n(fix before writing)" -> "Create ticket (create_story)";
     "Create ticket (create_story)" -> "User reviews ticket?";
     "User reviews ticket?" -> "Create ticket (create_story)" [label="changes requested\n(update_ticket)"];
-    "User reviews ticket?" -> "Breakdown warranted?" [label="approved"];
-    "Breakdown warranted?" -> "Create subtasks" [label="yes, user agrees"];
-    "Breakdown warranted?" -> "Hand off to /kando-loop" [label="no"];
+    "User reviews ticket?" -> "Split really necessary?" [label="approved"];
+    "Split really necessary?" -> "Create subtasks" [label="yes, user agrees"];
+    "Split really necessary?" -> "Hand off to /kando-loop" [label="no"];
     "Create subtasks" -> "Hand off to /kando-loop";
 }
 ```
@@ -72,8 +74,8 @@ digraph kando_brainstorming {
 **Understanding the idea:**
 
 - Check out the current project state first (files, docs, recent commits)
-- Before asking detailed questions, assess scope: if the request describes multiple independent subsystems (e.g., "build a platform with chat, file storage, billing, and analytics"), flag this immediately. Don't spend questions refining details of a project that needs to be decomposed first.
-- If the idea is too large for a single ticket, help the user decompose it into sub-projects: what are the independent pieces, how do they relate, what order should they be built? Then brainstorm the first sub-project through the normal design flow. Each sub-project gets its own ticket.
+- Before asking detailed questions, assess scope. Themes that belong together stay one ticket, however many there are; separate only truly independent undertakings (e.g., a billing system and an unrelated chat feature).
+- If the request does hold truly independent undertakings, flag this before refining details: agree what they are and in what order, then brainstorm the first through the normal design flow. Each gets its own ticket.
 - For appropriately-scoped ideas, ask questions one at a time to refine it
 - Prefer multiple choice questions when possible, but open-ended is fine too
 - Only one question per message - if a topic needs more exploration, break it into multiple questions
@@ -115,7 +117,7 @@ Draft the Specification, then look at it with fresh eyes **before** you write it
 
 1. **Placeholder scan:** Any "TBD", "TODO", incomplete sections, or vague requirements? Fix them.
 2. **Internal consistency:** Do any sections contradict each other? Does the architecture match the feature descriptions?
-3. **Scope check:** Is this focused enough for one ticket, or does it need decomposition?
+3. **Scope check:** Does it hold truly independent undertakings? If not, it stays one ticket, however large.
 4. **Ambiguity check:** Could any requirement be interpreted two different ways? If so, pick one and make it explicit.
 5. **Acceptance criteria:** Is each one concrete and testable — could someone else tell whether it holds?
 
@@ -147,13 +149,20 @@ Tell the user the ticket exists and ask them to read it before anything is built
 
 Wait for their response. If they request changes, `get_ticket KEY-N`, revise the Specification, and `update_ticket` with the full body. Only continue once they're happy.
 
-## Decompose into subtasks (only when a breakdown is genuinely warranted)
+## Decompose into subtasks (only where really necessary)
 
-Runs **after** the ticket exists and the user has reviewed it. **Only suggest a breakdown when you judge one is genuinely warranted** — do NOT dangle it as a generic option on every ticket.
+Runs **after** the ticket exists and the user has reviewed it.
 
-1. **Decide first.** A breakdown is warranted when the work splits into **multiple independently-shippable, separately-testable units**, spans **distinct concerns or sequential phases**, or is **too large for one TDD cycle**. It is NOT warranted for a single cohesive change, even a non-trivial one.
-   - **If NOT warranted:** say the ticket is well-scoped as a single unit and go straight to **Hand off**.
-   - **If warranted:** say so and recommend it — briefly name the units or phases you see — then ask ONE question: "Want to break this into subtasks so it can be worked step by step?" If they decline, go to **Hand off**.
+**Cut tickets as large as possible.** Related topics belong in one ticket; break work into subtasks only where it is really necessary. The loop works through large, coherent stories better than many small ones.
+
+1. **Decide first — is a split really necessary?** One ticket is the default. Split only when it is really necessary, for example when:
+   - parts go to different repos or separate deliveries,
+   - one part has to wait for a decision or third-party work while the rest can proceed,
+   - the order is forced and one part must ship on its own.
+
+   Distinct concerns, sequential phases, or work too large for one TDD cycle are not, on their own, a reason to split.
+   - **If there is no such reason:** do not offer a breakdown; go straight to **Hand off**.
+   - **If one applies:** name it, say that one large ticket is the default, and ask ONE question: "Do you want to split it into subtasks anyway?" If they decline, go to **Hand off**.
 2. **Breakdown sub-dialogue.** Propose an **ordered** list of subtasks — each a short title plus a one-line purpose — that together deliver the story's Specification. Iterate with the user (add / remove / reorder / merge). **Do NOT create anything until the user approves the set.**
 3. **Create them (only after approval), in order.** For each agreed step, in sequence:
    - `create_subtask <STORY KEY-N>` with a clear title and a `body` that is its own Specification:
@@ -184,7 +193,7 @@ Tell the user what landed — `KEY-N`, its title, and the subtasks if you create
 - Never skip the design because the idea seems simple. Short design, yes; no design, no.
 - Never ask more than one clarifying question per message.
 - Never write a Specification with placeholders, "TBD", or acceptance criteria nobody could test — the self-review exists to catch exactly that.
-- Never offer a breakdown for a ticket that's fine as a single unit, and never create subtasks before the user approves the set.
+- Never offer a breakdown without one of the reasons in the Decide step, and never create subtasks before the user approves the set.
 - Never guess the board when more than one could be right — ask.
 - Never spawn subagents. This is a conversation between you and the user.
 

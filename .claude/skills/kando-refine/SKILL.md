@@ -1,11 +1,13 @@
 ---
 name: kando-refine
-description: Use when asked to refine a Kando ticket (a story or subtask) into a spec, e.g. via /kando-refine KEY-N. Runs an interactive brainstorming-style dialogue and writes an agreed Specification section into the ticket; for a big story it can also break it into subtasks, each with its own spec.
+description: Use when asked to refine a Kando ticket (a story or subtask) into a spec, e.g. via /kando-refine KEY-N. Runs an interactive brainstorming-style dialogue and writes an agreed Specification section into the ticket; a story stays one ticket unless a split into subtasks is really necessary.
 ---
 
 # Refining a Kando ticket
 
 Turn a rough Kando ticket into an implementable spec through an interactive dialogue **with the user**, then persist the agreed spec into the ticket. This is human-in-the-loop: you ask, the user answers. You do **not** implement anything and do **not** spawn subagents — this produces a spec, not code.
+
+**Cut tickets as large as possible.** Related topics belong in one ticket; break work into subtasks only where it is really necessary. The loop works through large, coherent stories better than many small ones.
 
 **REQUIRED BACKGROUND:** the `kando` skill (ticket model, KEY-N, tags). This follows the `superpowers:brainstorming` *method*, but it targets a ticket, writes the result into the ticket body, and **stops at the spec** (no docs file, no planning, no implementation).
 
@@ -37,13 +39,20 @@ Turn a rough Kando ticket into an implementable spec through an interactive dial
 4. `ensure_tag <board> refined`, then `update_ticket KEY-N` with `tags` = the ticket's current tag **names** plus `refined` (keep existing tags) — the "has an agreed spec" marker. **Keep the `human-needed` lock for now**; you release it in **Finish** below.
 5. Continue to the decomposition offer below. (For a subtask target, skip straight to **Finish**.)
 
-## Decompose a big story into subtasks (only when a breakdown is RECOMMENDED — story targets only)
+## Decompose into subtasks (only where really necessary — story targets only)
 
-Runs **after** the Specification is written, and **only when the target is a story** (a subtask has no children). **Only suggest a breakdown when you judge one is genuinely warranted** — do NOT dangle it as a generic option on every story.
+Runs **after** the Specification is written, and **only when the target is a story** (a subtask has no children).
 
-1. **Decide first — is a breakdown warranted?** Judge it from the Specification you just wrote. A breakdown is warranted when the work splits into **multiple independently-shippable, separately-testable units**, spans **distinct concerns or sequential phases**, or is **too large for one TDD cycle**. It is NOT warranted for a single cohesive change, even a non-trivial one.
-   - **If NOT warranted:** do not offer a breakdown. Tell the user the story is well-scoped as a single unit and go straight to **Finish** below (the spec-only outcome). (If the target is a subtask, always land here.)
-   - **If warranted:** say so and recommend it — briefly name why (the units/phases you see) — then ask the user ONE question: "Want to break this into subtasks so it can be worked step by step?" If they decline, go to **Finish**.
+**Cut tickets as large as possible.** Related topics belong in one ticket; break work into subtasks only where it is really necessary. The loop works through large, coherent stories better than many small ones.
+
+1. **Decide first — is a split really necessary?** One ticket is the default. Split only when it is really necessary, for example when:
+   - parts go to different repos or separate deliveries,
+   - one part has to wait for a decision or third-party work while the rest can proceed,
+   - the order is forced and one part must ship on its own.
+
+   Distinct concerns, sequential phases, or work too large for one TDD cycle are not, on their own, a reason to split.
+   - **If there is no such reason:** do not offer a breakdown. Tell the user the story stays one ticket and go straight to **Finish** below (the spec-only outcome). (If the target is a subtask, always land here.)
+   - **If one applies:** name it, say that one large ticket is the default, and ask the user ONE question: "Do you want to split it into subtasks anyway?" If they decline, go to **Finish**.
 2. **Read what exists.** `get_ticket` (and `get_board` for the board's columns) to see any subtasks the story already has. You will only ADD.
 3. **Breakdown sub-dialogue.** Propose an **ordered** list of subtasks — each a short title + a one-line purpose — that together deliver the story's Specification. Iterate with the user (add / remove / reorder / merge). If subtasks already exist, propose only **additional or adjusted** steps; never propose duplicating an existing one, and never delete — a rename/removal is a suggestion for the user to act on, not something you do. **Do NOT create anything until the user approves the set.**
 4. **Create the subtasks (only after approval), in order.** For each agreed step, in sequence:
@@ -70,6 +79,6 @@ Once the spec (and any decomposition) is done, **release the lock**: `update_tic
 - Never leave the `human-needed` lock on at the end — always release it at **Finish**, or the ticket stays excluded from `/kando-loop`.
 - Never overwrite the original description or existing `## 🤖 Claude — …` sections — only add or replace the `## 📋 Specification` section.
 - Never create subtasks before the user approves the breakdown; never decompose a subtask target (only stories have subtasks).
-- Never offer a breakdown for a story that's fine as a single unit — suggest one only when you judge it genuinely warranted (see the Decide step), not as a default option.
+- Never offer a breakdown without one of the reasons in the Decide step — one large ticket is the default.
 - Never duplicate or delete an existing subtask — decomposition only ADDS newly-agreed subtasks.
 - Never implement the work or spawn subagents — `/kando-refine` produces a spec; `/kando-loop` builds it.

@@ -391,7 +391,9 @@ Dispatch a FRESH general-purpose subagent (it did NOT write this code) with:
 
 Every ticket created inside the loop (worker or coordinator) gets `refined` or `human-needed` in the create call (`ensure_tag` first) — never without one of these two tags (names from `.claude/kando.json`):
 
-- **Implementation clear** (technical, no decision open): body is a `## 📋 Specification` (repo, goal, requirement, acceptance criteria, tests), tagged `refined`, so this run or the next picks it up.
+Related findings of one run share one follow-up, not many small ones: `search_tickets` the run-id (named in each follow-up body); extend a loop-created, unstarted one of the same tag, repo and release (`get_ticket`, send full body plus the addition), else create one.
+
+- **Implementation clear** (technical, no decision open): body is a `## 📋 Specification` (repo, goal, requirement, acceptance criteria, tests), tagged `refined`.
 - **Decision needed:** tagged `human-needed`, the question and its options added as a comment.
 
 Release: give it the origin ticket's release only if that release could not be finished without it; otherwise none. Name it with its tag in a comment on the origin ticket.
