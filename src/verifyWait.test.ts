@@ -1,5 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn } from 'node:child_process';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Loaded through a runtime-constructed specifier: tsconfig includes only `src`
@@ -108,7 +111,7 @@ describe('shouldHeartbeat', () => {
 
 describe('EXIT', () => {
   it('pins the waiter exit codes', () => {
-    expect(w.EXIT).toEqual({ green: 0, red: 1, malformed: 3 });
+    expect(w.EXIT).toEqual({ green: 0, red: 1, malformed: 3, notStarted: 4 });
   });
 });
 
@@ -438,4 +441,114 @@ describe('CLI (integration)', () => {
     c.kill('SIGKILL');
     expect(line).toMatch(/pending/);
   }, 10_000);
+});
+
+describe('CI not started — code 4 (KDO-220)', () => {
+  const opts = (over: any) => ({
+    intervals: [1],
+    probeTimeoutMs: 10,
+    log: () => {},
+    sleep: async () => {},
+    now: () => 0,
+    ...over,
+  });
+
+  it('classifies 4 as not-started', () => {
+    expect(w.classifyExit(4)).toBe('not-started');
+  });
+
+  it('a probe answering 4 ends the wait with 4 and says so', async () => {
+    const logs: string[] = [];
+    const code = await w.watch(
+      opts({ probe: 'p', runProbeFn: async () => ({ code: 4, out: '' }), log: (m: string) => logs.push(m) }),
+    );
+    expect(code).toBe(4);
+    expect(logs.join('\n')).toMatch(/not-started/);
+  });
+
+  it('a red watch with a probe answering 4 is 4, not red', async () => {
+    let calls = 0;
+    const code = await w.watch(
+      opts({
+        watchCmd: 'x',
+        probe: 'p',
+        runWatchFn: () => ({ done: Promise.resolve({ verdict: 'red', out: '' }), kill: () => {} }),
+        // The poll stays pending, so only the confirmation of the red watch can decide.
+        runProbeFn: async () => ({ code: ++calls === 1 ? 4 : 2, out: '' }),
+        sleep: () => new Promise((r) => setTimeout(r, 5)),
+      }),
+    );
+    expect(code).toBe(4);
+  });
+
+  it('the CLI exits 4 for a probe alone', async () => {
+    expect((await runCli(['--probe', printThenExit(1, 4)])).code).toBe(4);
+  });
+
+  it('the CLI exits 4 for a red watch plus a probe answering 4', async () => {
+    const r = await runCli(['--watch', printThenExit(1, 1), '--probe', printThenExit(1, 4)]);
+    expect(r.code).toBe(4);
+  });
+});
+
+// The waiter knows no CI system: the detection lives in the probe that
+// verify-commands.md ships. Run that very script against a fake `gh` (which
+// answers what `gh ... --jq` would print).
+describe.skipIf(process.platform === 'win32')('GitHub Actions probe in verify-commands.md (KDO-220)', () => {
+  const doc = readFileSync(
+    fileURLToPath(new URL('../skills/kando-autonomous-loop/verify-commands.md', import.meta.url)),
+    'utf8',
+  );
+  const script = doc.match(/```sh\n(# kando GitHub Actions probe[\s\S]*?)```/)?.[1] ?? '';
+  let dir = '';
+
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'kando-probe-'));
+    writeFileSync(join(dir, 'probe.sh'), script);
+    writeFileSync(
+      join(dir, 'gh'),
+      [
+        '#!/bin/sh',
+        'case "$1 $2" in',
+        '  "run list") printf "%s" "$RUNS" ;;',
+        '  "run view") printf "%s" "$JOBS" ;;',
+        '  "api "*) case "$2" in *check-runs/7*) printf "The job was not started because of billing" ;; */commits/*) printf "%s" "$AGE" ;; esac ;;',
+        'esac',
+        '',
+      ].join('\n'),
+    );
+    chmodSync(join(dir, 'gh'), 0o755);
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  const probe = (runs: string, jobs = '', age = '5') =>
+    new Promise<number | null>((resolve) => {
+      const c = spawn('sh', [join(dir, 'probe.sh'), 'abc123', 'o/r'], {
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, RUNS: runs, JOBS: jobs, AGE: age },
+      });
+      c.on('close', resolve);
+    });
+
+  // A push filtered out by path rules never gets a run: `2` would be forever.
+  it('turns green once no run appeared within the grace period', async () => {
+    expect(await probe('', '', '900')).toBe(0);
+  });
+
+  it('is in the document', () => {
+    expect(script).toContain('The job was not started because');
+  });
+
+  it.each([
+    ['no run yet', '', '', 2],
+    ['a run still going', '1 in_progress ', '', 2],
+    ['all green', '1 completed success', '', 0],
+    // Job ids starting with 7 carry the annotation; green jobs are filtered out by --jq.
+    ['jobs without steps that were not started', '1 completed failure', '71 0\n72 0', 4],
+    ['one green run, one not started', '1 completed success\n2 completed failure', '71 0', 4],
+    ['a real failure next to a not-started job', '1 completed failure', '71 0\n80 5', 1],
+    ['a failed job without steps and without that annotation', '1 completed failure', '80 0', 1],
+    ['a failed run without any failed job', '1 completed startup_failure', '', 1],
+  ])('%s', async (_name, runs, jobs, code) => {
+    expect(await probe(runs as string, jobs as string)).toBe(code);
+  });
 });

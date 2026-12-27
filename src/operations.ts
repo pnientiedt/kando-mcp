@@ -271,6 +271,18 @@ export const NEXT_TASK = `
     }
   }`;
 
+// KDO-219/220: the same selection, block by block (board + release). A separate
+// document on purpose: an older backend rejects the whole request for the
+// unknown argument, type or fields, and next_task then sends NEXT_TASK.
+export const NEXT_TASK_BLOCK = `
+  query NextTask($target: String, $targets: [String!], $excludeTags: [String!], $unblockingTags: [String!],
+    $requireTag: String, $block: NextTaskBlockInput) {
+    nextTask(target: $target, targets: $targets, excludeTags: $excludeTags, unblockingTags: $unblockingTags,
+      requireTag: $requireTag, block: $block) {
+      ticket kind id storyId columnId title releaseId releaseName
+    }
+  }`;
+
 // KDO-179/180: the numbers of one loop over the same targets as nextTask.
 export const LOOP_PREVIEW = `
   query LoopPreview($targets: [String!], $since: AWSDateTime!, $excludeTags: [String!], $unblockingTags: [String!],

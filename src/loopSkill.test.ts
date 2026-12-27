@@ -14,7 +14,7 @@ const asyncFallback = ref('async-fallback.md');
 const redFlush = ref('red-flush.md');
 
 describe('kando-autonomous-loop slimmed skill + reference files', () => {
-  const refs = ['red-flush.md', 'async-fallback.md', 'verify-commands.md', 'retire-branch.md', 'multi-repo.md', 'wait-mode.md', 'finish.md'];
+  const refs = ['red-flush.md', 'async-fallback.md', 'verify-commands.md', 'retire-branch.md', 'multi-repo.md', 'wait-mode.md', 'finish.md', 'blocks.md', 'ci-not-started.md'];
 
   it('SKILL.md is at most 18 KB', () => {
     expect(Buffer.byteLength(skill, 'utf8')).toBeLessThanOrEqual(18 * 1024);
@@ -627,5 +627,127 @@ describe('extending a follow-up ticket is bounded and safe (KDO-218 review)', ()
     const cmd = read(join(root, dir, 'kando-brainstorm.md'));
     expect(cmd).not.toMatch(/genuinely warranted/i);
     expect(cmd).toMatch(/only where really necessary/i);
+  });
+});
+
+describe('fewer releases: blocks, culprit removal, CI not started (KDO-220)', () => {
+  const root = join(__dirname, '..');
+  const blocks = ref('blocks.md');
+  const notStarted = ref('ci-not-started.md');
+  const worker = read(join(root, 'agents', 'kando-worker.md'));
+  const finish = ref('finish.md');
+
+  it('always selects with the running block and keeps it in the run header', () => {
+    expect(skill).toMatch(/next_task\([^)]*block/);
+    expect(skill).toMatch(/^block TSK/m);
+    expect(blocks).toMatch(/one board plus one Kando release/i);
+    expect(blocks).toMatch(/without (a )?release[^\n]*own block/i);
+    expect(blocks).toMatch(/pending-ship[\s\S]*`release`/);
+  });
+
+  it('flushes at block end, at run end, and early only for the two reasons', () => {
+    expect(blocks).toMatch(/block end/i);
+    expect(blocks).toMatch(/run end[^\n]*(every|any) reason/i);
+    expect(blocks).toMatch(/needs-release/);
+    expect(blocks).toMatch(/release-now/);
+    expect(blocks).toMatch(/mid-container[^\n]*(wait|no early)/i);
+    expect(blocks).toMatch(/only (the )?repos with (batch )?commits/i);
+  });
+
+  it('drops the flush after every container story and the package judgement', () => {
+    const all = [skill, blocks, ref('multi-repo.md'), read(join(root, 'commands', 'kando-loop.md')),
+      read(join(root, 'README.md'))].join('\n');
+    expect(all).not.toMatch(/meaningful package/i);
+    expect(all).not.toMatch(/container story completes|container story ships WHOLE|worth shipping|completed story/i);
+    expect(skill).toMatch(/never flush mid-container/i);
+  });
+
+  it('worker reports the two early-release reasons', () => {
+    expect(worker).toMatch(/needs-release: <sha>/);
+    expect(worker).toMatch(/release-now/);
+    expect(worker).toMatch(/released — continue/);
+  });
+
+  it('red flush: revert the one culprit, redeliver the rest exactly once, else revert all and stop', () => {
+    expect(redFlush).toMatch(/clearly (at fault|to blame)/i);
+    expect(redFlush).toMatch(/whole story/i);
+    expect(redFlush).toMatch(/build on it/i);
+    expect(redFlush).toMatch(/exactly once/i);
+    expect(redFlush).toMatch(/remove `pending-ship`[^\n]*`human-needed`/);
+    expect(redFlush).toMatch(/no clear culprit[^\n]*conflict[^\n]*red again/i);
+    expect(redFlush).toMatch(/git revert -m 1/);
+  });
+
+  it('waiter exit 4: no fixer, no revert, comment, stop with ci-not-started', () => {
+    expect(skill).toMatch(/Waiter exits `4`[^\n]*`ci-not-started\.md`/);
+    expect(notStarted).toMatch(/no fixer[^\n]*no revert[^\n]*no (further|other) (release|delivery)/i);
+    for (const w of ['repo', 'merge commit', 'run URL', 'reason']) {
+      expect(notStarted.toLowerCase()).toContain(w.toLowerCase());
+    }
+    expect(notStarted).toContain('--reason ci-not-started');
+    expect(notStarted).toMatch(/next steps/i);
+    expect(finish).toContain('`ci-not-started`');
+  });
+
+  it('the next run closes on green, reruns once otherwise, and only reports other pending-ship tickets', () => {
+    expect(skill).toMatch(/Before the first `next_task`[^\n]*`ci-not-started\.md`/);
+    expect(notStarted).toMatch(/merge commit or a successor/i);
+    expect(notStarted).toMatch(/gh run rerun/);
+    expect(notStarted).toMatch(/once/i);
+    expect(notStarted).toMatch(/before (it|you) starts? (a )?new ticket/i);
+    expect(notStarted).toMatch(/without (such a|that) comment[^\n]*report/i);
+    expect(notStarted).toMatch(/branch stays/i);
+  });
+
+  it('the next-run comment lists every repo of the ticket with all merge shas, or "not merged"', () => {
+    expect(notStarted).toMatch(/every repo of (the|that) ticket/i);
+    expect(notStarted).toMatch(/every merge (sha|commit) of this flush/i);
+    expect(notStarted).toContain('not merged');
+    expect(notStarted).toMatch(/newest `ci-not-started` comment counts/i);
+    expect(notStarted).toMatch(/only when (all|every)[^\n]*(on `<base>`|merged) and green/i);
+  });
+
+  it('never closes reverted or blocked work', () => {
+    expect(notStarted).toMatch(/later `shipped` or `blocked` comment/);
+    expect(notStarted).toContain('This reverts commit <merge sha>');
+    expect(redFlush).toMatch(/as soon as[^\n]*pushed[^\n]*whatever[^\n]*verdict/i);
+  });
+
+  it('the next run works in the kept branch and worktree, and a red result only stops', () => {
+    expect(notStarted).toMatch(/\.kando-loop\/<old-run-id>\/<repo>/);
+    expect(notStarted).toMatch(/Exit `1`[^\n]*no fixer, no revert/i);
+  });
+
+  it('needs-release saves the unreviewed commits on a branch before resetting', () => {
+    const save = blocks.indexOf('git branch kando-wip/KEY-N HEAD');
+    const reset = blocks.indexOf('git reset --keep <base-sha>');
+    expect(save).toBeGreaterThan(-1);
+    expect(reset).toBeGreaterThan(save);
+    expect(blocks).toMatch(/comment[^\n]*kando-wip\/KEY-N|kando-wip\/KEY-N[^\n]*comment/);
+    expect(blocks).toMatch(/conflict[^\n]*worker/i);
+    expect(blocks).toMatch(/delete[^\n]*only after[^\n]*(cherry-pick)[^\n]*push/i);
+  });
+
+  it('covers the rare cases of the review', () => {
+    expect(redFlush).toMatch(/already (delivered|shipped) green[^\n]*stay/i);
+    expect(skill).toMatch(/without a container[^\n]*right after/i);
+    expect(blocks).toMatch(/`blocks: false`[^\n]*one board at a time/i);
+  });
+
+  it('the delivery section of this repo no longer forbids batching', () => {
+    const claude = read(join(root, 'CLAUDE.md'));
+    expect(claude).not.toMatch(/do not batch changes up until a Kando release/i);
+    expect(claude).toMatch(/block/i);
+  });
+
+  it('the copies under .claude/ are current', () => {
+    const copy = (p: string) => read(join(root, '.claude', p));
+    for (const f of ['SKILL.md', ...['red-flush', 'async-fallback', 'verify-commands', 'retire-branch', 'multi-repo',
+      'wait-mode', 'finish', 'blocks', 'ci-not-started'].map((n) => `${n}.md`)]) {
+      expect(copy(`skills/kando-autonomous-loop/${f}`)).toBe(ref(f));
+    }
+    expect(copy('agents/kando-worker.md')).toBe(worker);
+    expect(copy('commands/kando-loop.md')).toBe(read(join(root, 'commands', 'kando-loop.md')));
+    expect(copy('hooks/kando-verify-wait.mjs')).toBe(read(join(root, 'assets', 'kando-verify-wait.mjs')));
   });
 });

@@ -13,7 +13,7 @@ Read this as the last act of the run, after the exit flush went green and the fi
 **Keep the branch and worktree — and say so — whenever:**
 
 - a red flush exhausted its fixers and reverted (the branch holds the only copy);
-- any ticket is still `pending-ship`;
+- any ticket is still `pending-ship` (also after CI not started);
 - `git branch -d` refused for a reason you have not fully explained.
 
 The result of step 1 and 3 goes into the **handover block** of the final summary (`finish.md`).

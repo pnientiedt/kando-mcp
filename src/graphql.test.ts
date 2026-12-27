@@ -34,6 +34,16 @@ describe('graphql client', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1); // deterministic → no retry
   });
 
+  // KDO-220: next_task must recognise an older backend rejecting a new argument,
+  // and the mapped message no longer says anything about it.
+  it('keeps the raw server messages on the error', async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({ errors: [{ message: 'Unknown type A' }, { message: 'Unknown argument B' }] }),
+    );
+    const gql = makeGqlClient(config, tokenProvider(), { fetch: fetchImpl as unknown as typeof fetch, sleep: noSleep });
+    await expect(gql('query {}')).rejects.toMatchObject({ raw: ['Unknown type A', 'Unknown argument B'] });
+  });
+
   it('maps known tokens to readable text', () => {
     expect(mapErrorToken('NOT_FOUND')).toMatch(/no longer exists/i);
     expect(mapErrorToken('WAT')).toMatch(/something went wrong/i);

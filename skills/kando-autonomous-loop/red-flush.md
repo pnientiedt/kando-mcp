@@ -6,10 +6,23 @@ Read this when the flush waiter exits `1`. `<base>` and production are **broken*
 2. Dispatch a **fresh `kando-reviewer`** on the fixer's own diff range — same inner loop, same 3-round cap.
 3. Review passes → **re-flush** from step 1 of the procedure in SKILL.md.
 
-**Bounded at 2 fixer attempts per red flush**; the count resets on green. Fixer attempts count toward no budget (not `done`/`human-needed`, not the circuit breaker, not max-tasks). On exhaustion:
+**Bounded at 2 fixer attempts per red flush**; the count resets on green. Fixer attempts count toward no budget (not `done`/`human-needed`, not the circuit breaker, not max-tasks). A waiter exit `4` is not red: `ci-not-started.md`.
 
-- `git revert -m 1 <merge-sha>` and push — `<base>` returns to the last green state. The loop branch keeps every commit.
-- `add_comment` a `blocked` comment on **every** ticket in the batch, naming the red run and what both fixers tried.
+## Still red after both: take out the culprit
+
+Only if **one ticket is clearly to blame** (the failure points into its diff):
+
+1. On the loop branch, `git revert --no-edit` its commits and the fixers' commits, newest first; a subtask takes the **whole story** with it, and so do batch tickets that **build on it**.
+2. Deliver the rest **exactly once** more (the flush procedure), with no further fixer. Commits in a repo that already delivered green stay; say so in the comment.
+3. As soon as that merge is pushed, whatever the verdict, the tickets taken out remove `pending-ship`, set `human-needed`, and get a comment naming the red run and their commits (reverted; re-applying means reverting the revert).
+4. Green → the rest ships normally and the loop goes on.
+
+## Otherwise: revert everything and stop
+
+No clear culprit, a conflict while reverting (`git revert --abort`), or red again:
+
+- `git revert -m 1 <merge-sha>` for every merge commit of this flush, newest first, and push — `<base>` returns to the last green state. The loop branch keeps every commit.
+- `add_comment` a `blocked` comment on **every** ticket still in the batch, naming the red run and what both fixers tried.
 - **Stop the loop** (end via `finish.md`, reason `red-flush`), reporting the merge sha, the run URL, the revert sha, the batch's tickets, and both fixer attempts.
 
 The batch's tickets keep `pending-ship`, so no later run re-selects them: a human reads the Blocked notes and decides. **Keep the branch** — it is the only copy of the reverted work. **Never start a new ticket while a flush is red.**
