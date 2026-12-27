@@ -52,7 +52,8 @@ touches:
    `bin`, `engines` and the `build` script. Follow steps 2–5 of "Releasing", including its
    minor/patch rule. The loop releases from a detached HEAD, so in step 4 it runs
    `git push origin HEAD:main` plus the tag, not `git push origin main`. Release after
-   every such merge; do not batch changes up until a Kando release.
+   every such merge; the loop merges once per block (board plus Kando release), at the
+   end of the run, or early when a ticket needs it.
 2. **It touches nothing that ships — "Nothing to deliver".** For example only this file,
    `docs/`, tests or CI config: merge and verify with `npm test`. No version, no tag, and
    the ticket may be marked `shipped`.

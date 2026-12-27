@@ -3,10 +3,13 @@ import type { TokenProvider } from './auth.js';
 
 export class KandoError extends Error {
   token?: string;
-  constructor(message: string, token?: string) {
+  /** The server's own messages, when the failure was a GraphQL error response. */
+  raw?: string[];
+  constructor(message: string, token?: string, raw?: string[]) {
     super(message);
     this.name = 'KandoError';
     this.token = token;
+    this.raw = raw;
   }
 }
 
@@ -126,7 +129,7 @@ export function makeGqlClient(
         // Domain error — deterministic, do NOT retry.
         const raw = json.errors[0].message;
         const tok = extractToken(raw);
-        throw new KandoError(mapErrorToken(tok), tok);
+        throw new KandoError(mapErrorToken(tok), tok, json.errors.map((e) => e.message));
       }
       return json.data;
     }

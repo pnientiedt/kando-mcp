@@ -7,7 +7,7 @@ description: Use when asked to autonomously work one or more Kando targets — b
 
 Work Kando **targets** autonomously: a **coordinator loop** dispatches a **fresh worker subagent per ticket**, gates each ticket behind TDD and an **independent review**, and continues until nothing workable remains — across every target given, in order. Running `/kando-loop` authorizes spawning worker + reviewer subagents for this task.
 
-**Work is ticket-at-a-time; shipping is batch-at-a-time.** Tickets accumulate on a `kando-loop/<run-id>` branch (one per touched repo); the coordinator merges to the **base branch** and verifies once per **batch** — normally a completed story. See "Batching and the flush".
+**Work is ticket-at-a-time; shipping is batch-at-a-time.** Tickets accumulate on a `kando-loop/<run-id>` branch (one per touched repo); the coordinator merges to the **base branch** and verifies once per **block** (board + Kando release) — read `blocks.md` at run start.
 
 ## Coordinator loop
 
@@ -20,7 +20,7 @@ Arguments: **targets** (board keys and/or `KEY-N` stories/subtasks) plus optiona
 
 **Where you run.** A repo (everything below as written), or a **project folder** with repos in direct subfolders (submodules excluded). Read `multi-repo.md` at run start (every git there is `git -C <repo>`); branch, `<base>`, verification, delivery and flush are **per touched repo**.
 
-**Before the first ticket, compose the verification commands — once per run, per repo (at first touch).** Read `verify-commands.md` and follow it. Result: a `--watch` command (blocks, exits 0 green / 1 red) and/or a `--probe` command (queries, exits 0 / 1 / 2 pending). A local test suite is a watch, never a probe. They are armed once per FLUSH, not per ticket.
+**Before the first ticket, compose the verification commands — once per run, per repo (at first touch).** Read `verify-commands.md` and follow it. Result: a `--watch` command (blocks, exits 0 green / 1 red) and/or a `--probe` command (queries, exits 0 / 1 / 2 pending / 4 CI not started). A local test suite is a watch, never a probe. They are armed once per FLUSH, not per ticket.
 
 **Resolve `<base>` — once per repo.**
 
@@ -34,7 +34,7 @@ If that fails, run `git remote set-head origin -a` and retry; with no `origin` a
 
 - A **dirty working tree is a hard stop.** Refuse to start. When the only dirt is the files `kando-mcp init` installs (`.claude/agents`, `commands`, `hooks`, `skills`, `.claude/kando.json`, `.mcp.json`, `.gitignore`, `CLAUDE.md`), say exactly that in the stop message and tell the user to commit them (e.g. `chore: kando-mcp installieren`), re-run — still stop, never commit them yourself.
 - `git fetch origin --prune`.
-- **Prune leftovers *before* cutting the branch.** `git branch --merged origin/<base> --list 'kando-loop/*'` and delete every one it names, locally and on `origin`. `git worktree prune` first; never delete the current branch or this run's own `<run-id>` branch (a fresh branch counts as merged). A **not** fully merged `kando-loop/*` branch is somebody's unshipped work: leave it, say so in your summary.
+- **Prune leftovers *before* cutting the branch** (but after `ci-not-started.md`, "Next run"). `git branch --merged origin/<base> --list 'kando-loop/*'` and delete every one it names, locally and on `origin`. `git worktree prune` first; never delete the current branch or this run's own `<run-id>` branch (a fresh branch counts as merged). A **not** fully merged `kando-loop/*` branch is somebody's unshipped work: leave it, say so in your summary.
 - Then `git worktree add -b kando-loop/<run-id> <worktree> origin/<base>` (`multi-repo.md`). Dispatches name it as cwd.
 - **One branch per repo serves the whole run**, across all boards. After each green flush it is fast-forwarded to `origin/<base>`. At the end it is deleted — read `retire-branch.md` then.
 
@@ -44,15 +44,18 @@ Restate the cache as a compact run header at the top of **every** turn:
 
 ```
 run kando-loop/20260727-153000 | batch TSK-11, TSK-12
+block TSK / v1.2 (releaseId r-123)
 repo app: base master | repo infra: base main
 board TSK → in-progress "In Progress", last "Done"
 ```
 
 If the header is missing when you resume, rebuild it: `get_board` per board, `git branch --list 'kando-loop/*'` per repo, the `origin/HEAD` lookup for `<base>`, and the **`pending-ship` tickets** for the batch (the hold is a tag so it survives).
 
+**Before the first `next_task`**, finish what a CI that never started left behind: `ci-not-started.md`, "Next run".
+
 **Loop until nothing is workable:**
 
-1. Call **one** `next_task(targets: [<all targets>], requireTag: <refined>)` — **unless step 7 already did**, in which case use its result. All boards form **one joint selection** (a ticket waiting on another board's ticket comes after it); a single `KEY-N` target is just a one-element list. **`requireTag` is always set: the loop works refined tickets only, no switch.** If it returns `{ "none": true }`, an empty result is NOT automatically "nothing left" — distinguish **exhausted** from **stalled**:
+1. Call **one** `next_task(targets: [<all targets>], requireTag: <refined>, block: <running block, `{}` at first>)` — **unless step 7 already did**, in which case use its result. All boards form **one joint selection** (a ticket waiting on another board's ticket comes after it); a single `KEY-N` target is just a one-element list. **`requireTag` is always set: the loop works refined tickets only, no switch.** If it returns `{ "none": true }`, an empty result is NOT automatically "nothing left" — distinguish **exhausted** from **stalled**:
 
    - **One `search_tickets` call** over the target boards (add `parent: <KEY-N>` for a story target). One call, never per ticket.
    - **Discard** container stories, tickets in the **last column**, and tickets tagged **`pending-ship`** (this run's own parked work).
@@ -78,31 +81,15 @@ If the header is missing when you resume, rebuild it: `get_board` per board, `gi
 6. Read the worker's final report and **verify** it via `get_ticket`:
    - `pushed` → the ticket MUST carry `claude` + `pending-ship`, sit in the in-progress column, and carry a `plan` comment and a `done` comment naming the touched repos. It is **not** Done — you set that at the flush.
    - `blocked` → the ticket MUST carry `claude` + `human-needed`. Count it toward the circuit breaker.
-7. **Decide whether to flush**, then loop back to step 1. Call `next_task` here and carry its result into step 1 — one call, used for both.
-
-   **Container stories are a hard rule. Everything else is judgement.**
-
-   **Hard rule — a container story ships WHOLE.** It applies when the ticket you just finished was a **subtask**:
-   - next task's `storyId` is the **same** → **never flush**.
-   - next task's `storyId` **differs**, or it returned `{ "none": true }` → the container is complete → **flush**.
-
-   **Judgement — is this a meaningful package?** Everywhere else, and in particular when you have just finished a **standalone story**, ask: *has enough accumulated that a person would deliberately deploy it?*
-   - a substantial fix, a self-contained feature, related fixes → **yes, flush.** A chore, flaky-test fix, docs/config tweak, one-liner → **no**, it rides along.
-
-   **A bare `storyId` comparison is no judgement:** a standalone story reports `undefined` — no story, not a boundary. Only standalone stories: judgement all the way, plus the exit flush.
-
+7. **Call `next_task` here** (with the running `block`) and carry its result into step 1 — one call, used for both. **Flush only for a reason in `blocks.md`**: its ticket is of another block, or a `release-now` / `release due` whose container has ended. A `needs-release` hand-back (step 3 or 4) is handled there too.
 
 ### Ending the run
 
-Every final stop (exhausted, stalled, max-tasks, circuit breaker, red flush, waiter exit `3`, refusal to start): after its flush, read `finish.md` — re-check (never end on a cached "nothing left"), retire (read `retire-branch.md`), report to the Kando-Suite, summary.
+Every final stop (exhausted, stalled, max-tasks, circuit breaker, red flush, waiter exit `3`, refusal to start, CI not started): after its flush, read `finish.md` — re-check (never end on a cached "nothing left"), retire (read `retire-branch.md`), report to the Kando-Suite, summary.
 
 ## Batching and the flush
 
-A **flush** is the only thing that ships: merge the loop branch into `<base>`, push, deliver as the repo describes (`multi-repo.md`), and run the repo's full verification once for the whole batch. In a project folder a flush runs **per touched repo**. **You** do this — never a worker. Triggers:
-
-- **a container story completes** (step 7) — hard rule;
-- **your judgement that the accumulation is a meaningful package** (after a standalone story);
-- **the run is about to exit** for any reason — nothing is left silently unshipped (except after a red flush that already reverted).
+A **flush** is the only thing that ships: merge the loop branch into `<base>`, push, deliver as the repo describes (`multi-repo.md`), and run the repo's full verification once for the whole batch. In a project folder a flush runs **per touched repo**. **You** do this — never a worker. When: at block end, at run end, or early (`blocks.md`).
 
 **The loop BLOCKS on a flush.** No ticket starts until the verdict lands. **An empty batch is not a flush** — skip it; build no empty merge commit.
 
@@ -121,6 +108,7 @@ A **flush** is the only thing that ships: merge the loop branch into `<base>`, p
 2. **Arm the waiter against the merge sha** and **end your turn**: `Monitor` with `persistent: true`, command `node .claude/hooks/kando-verify-wait.mjs` with the `--watch '<cmd>'` / `--probe '<cmd>'` you composed (substituting the merge sha and, for `gh run watch`, the run id). Each heartbeat re-invokes you; while `pending`, do nothing but stay visible — no deadline, by design.
 3. **Waiter exits `0` (green) — the batch has shipped.** For **each** ticket in the batch, you do the board writes: `update_ticket` to **remove `pending-ship`** (keep `claude` and the rest); `move_ticket` to the **last column**; `add_comment` opening with `shipped`, with the `<base>` commit URL (per repo) and the pipeline run URL. A ticket spanning several repos gets these writes only when **every** repo of it is green. Then per repo (in its worktree) `git checkout kando-loop/<run-id> && git merge --ff-only origin/<base>` (after `git fetch`), clear the batch list, continue.
 4. **Waiter exits `1` (red)** → read `red-flush.md` and follow it.
+   **Waiter exits `4`** (CI not started: neither green nor red) → read `ci-not-started.md`.
 5. **Waiter exits `3`** → **stop the whole loop** via `finish.md` (malformed probe, or watch unavailable with no probe). Report the exit code and commands. **Never treat this as green.**
 6. **No verification command was composable** → skip step 2: do the step-3 writes immediately; the gate is the workers' green local builds.
 
@@ -149,7 +137,7 @@ Full contract: `agents/kando-worker.md`. The prompt is one line:
 
 > KEY-N | board KDO | in-progress "In Progress" | last "Done" | run <run-id> (branch kando-loop/<run-id>)
 
-Later turns reach the worker by `SendMessage`: `review passed — push the branch`, `block it: <findings>`, or the findings. It hands back **exactly one line**: `ready-for-review|pushed|blocked: <sha> <≤15 words>` (in a project folder with the touched repos: `<repo>@<sha>, …`); detail goes in its `done` / `blocked` comment.
+Later turns reach the worker by `SendMessage`: `review passed — push the branch`, `block it: <findings>`, or the findings. It hands back **exactly one line**: `ready-for-review|pushed|blocked: <sha> <≤15 words>`, or `needs-release: …` / `pushed: … release-now …` (`blocks.md`) (in a project folder with the touched repos: `<repo>@<sha>, …`); detail goes in its `done` / `blocked` comment.
 
 **`general-purpose` fallback:** read `agents/kando-worker.md` (or `.claude/agents/kando-worker.md`) once and pass its body followed by the line above.
 
@@ -179,8 +167,8 @@ Same fallback with `agents/kando-reviewer.md`.
 - **Never let a worker push `<base>`.**
 - **Never hardcode `main`, and never check out `<base>`.**
 - **Never end a run on a cached "nothing left"** (`finish.md`).
-- **Never exit with work left on the branch** (every stop path flushes first, except after a red flush that reverted), **nor leave a merged loop branch or worktree behind** — retire per `retire-branch.md`, never `git branch -D`.
-- **Never flush mid-container-story**, nor ship a batch nobody would deploy on purpose.
+- **Never exit with work left on the branch** (every stop path flushes first, except after a red flush that reverted or CI not started), **nor leave a merged loop branch or worktree behind** — retire per `retire-branch.md`, never `git branch -D`.
+- **Never flush mid-container-story** early, nor outside the reasons in `blocks.md`.
 - Never ask for deploy authorization — `/kando-loop` is the standing authorization to push the loop branch, merge to `<base>`, and deliver as each repo describes.
 - Never push before the independent review passes.
 - Never skip TDD when testable, push a red build, mark done on a red or malformed verification, work a ticket assigned to a human, or lower the `human-needed` bar.

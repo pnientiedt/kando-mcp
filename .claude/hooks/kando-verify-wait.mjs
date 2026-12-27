@@ -5,17 +5,18 @@
 // nothing else is installed.
 //
 // Probe contract (exit code is the whole interface):
-//   0 = green, 1 = red, 2 = still pending, anything else = malformed probe.
+//   0 = green, 1 = red, 2 = still pending, 4 = CI not started (neither green
+//   nor red: the provider refused to run it), anything else = malformed probe.
 
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 export const DEFAULT_INTERVALS_MS = [30_000, 60_000, 300_000];
-export const HEARTBEAT_INTERVAL_MS = 300_000;
+export const HEARTBEAT_INTERVAL_MS = 900_000;
 export const DEFAULT_PROBE_TIMEOUT_MS = 60_000;
 
 /** Waiter process exit codes. A malformed probe is never folded into green. */
-export const EXIT = { green: 0, red: 1, malformed: 3 };
+export const EXIT = { green: 0, red: 1, malformed: 3, notStarted: 4 };
 
 /** Delay before the poll AFTER index `pollIndex`: ramps, then holds the last. */
 export function nextDelay(pollIndex, intervals = DEFAULT_INTERVALS_MS) {
@@ -28,6 +29,7 @@ export function classifyExit(code) {
   if (code === 0) return 'green';
   if (code === 1) return 'red';
   if (code === 2) return 'pending';
+  if (code === 4) return 'not-started';
   return 'malformed';
 }
 
@@ -232,8 +234,9 @@ export async function watch({
 
       if (status === 'green') return EXIT.green;
       if (status === 'red') return EXIT.red;
+      if (status === 'not-started') return EXIT.notStarted;
       if (status === 'malformed') {
-        log(`[kando-verify-wait] MALFORMED PROBE — exit code ${code} is not 0/1/2. Probe: ${probe}`);
+        log(`[kando-verify-wait] MALFORMED PROBE — exit code ${code} is not 0/1/2/4. Probe: ${probe}`);
         return EXIT.malformed;
       }
       await doSleep(nextDelay(i, intervals));
@@ -270,6 +273,11 @@ export async function watch({
     if (confirmed === 'red') {
       log(`[kando-verify-wait] red — watch: ${watchCmd}${tail ? ` — ${tail}` : ''} (confirmed by probe)`);
       return EXIT.red;
+    }
+    // A run the provider never started looks red to a watch.
+    if (confirmed === 'not-started') {
+      log(`[kando-verify-wait] not-started — the probe overrode a red watch: CI did not run`);
+      return EXIT.notStarted;
     }
     if (confirmed === 'green') {
       log(`[kando-verify-wait] green — probe overrode a red watch; trusting the probe`);

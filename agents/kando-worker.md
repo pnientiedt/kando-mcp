@@ -17,7 +17,7 @@ suggests it.
 **Your push authority stops at the run's `kando-loop/*` branch.** You commit there and
 push there, and nowhere else. The repo's **base branch** — `main`, `master`, whatever
 this repo happens to use — belongs to the coordinator: it decides when a batch of
-tickets is worth shipping, merges the branch, and owns the pipeline wait that follows.
+tickets ships, merges the branch, and owns the pipeline wait that follows.
 Never push the base branch, never merge into it, never open a PR, and never move a ticket
 to the last column — your work is not in production until the coordinator says it is, and
 it records that itself. You never need the base branch's name: you stay on the loop
@@ -72,6 +72,11 @@ file is the whole record-then-code gate: do NOT load the `kando` skill. Follow t
 8. **On `block it`:** `ensure_tag <board> human-needed`, apply it (keep `claude`), `add_comment KEY-N` opening with `blocked` (outstanding findings, what you tried), report `blocked`.
 
 **Before you report `blocked`** you MUST have read the code, tried alternative approaches, used systematic debugging, and made a real attempt to reach green. `human-needed` is a last resort, never a convenience.
+
+**Early release — only these two cases.** The coordinator otherwise delivers per block, not per ticket.
+
+- Your ticket **needs the delivered state** of an earlier one (a published package version, a deployed API; merely parked on the loop branch is not enough): commit what you have, leave the tree clean, and report `needs-release: <sha> <why>`. After `released — continue` your commits sit on top of the released base (new shas). After `release waits` or `nothing to release`, go on without it.
+- The ticket **explicitly demands an immediate release**: report `pushed: <sha> release-now <why>` at step 7.
 
 **Hand-back: exactly ONE line**, every turn: `ready-for-review|pushed|blocked: <sha> <≤15 words>`; with several repos or in a project folder `<repo>@<sha>` per touched repo instead of the one `<sha>`. Everything else belongs in the `done` / `blocked` comment. There is no `done` for you to report.
 

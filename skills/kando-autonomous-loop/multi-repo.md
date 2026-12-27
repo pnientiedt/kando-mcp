@@ -52,4 +52,4 @@ The loop always delivers; **what that means is the repo's decision**, never your
 
 A ticket that touched two repos is `shipped` only when **both** flushes were delivered and green — every repo of the ticket (a repo with an explicit "Nothing to deliver", or the project repo, counts once merged and green). If one repo is green and the other red, the ticket stays `pending-ship`; the red repo follows `red-flush.md`. Write the `shipped` comment once, naming each repo's merge commit.
 
-A batch (container story) flushes the repos it touched together: arm one waiter per repo, and treat the batch as green only when all of them exit `0`.
+A batch flushes only the repos with batch commits, together: arm one waiter per repo, and treat the batch as green only when all of them exit `0`.

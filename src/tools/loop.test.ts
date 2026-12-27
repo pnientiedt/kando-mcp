@@ -274,6 +274,118 @@ describe('next_task — multi-target, requireTag (KDO-180)', () => {
   });
 });
 
+describe('next_task — block (KDO-220)', () => {
+  const entry = {
+    ticket: 'TSK-1',
+    kind: 'STORY',
+    id: 's1',
+    storyId: null,
+    columnId: 'c1',
+    title: 'A',
+    releaseId: 'r1',
+    releaseName: 'v1.2',
+  };
+  const run = async (args: any, answer: (query: string, variables: any) => any) => {
+    const calls: Array<{ query: string; variables: any }> = [];
+    const gql = vi.fn(async (query: string, variables: any) => {
+      calls.push({ query, variables });
+      return answer(query, variables);
+    });
+    const { host, tools } = capture();
+    registerLoopTools(host, gql as never);
+    const out = JSON.parse((await tools.next_task(args)).content[0].text);
+    return { out, calls };
+  };
+  const serverError = (...raw: string[]) => new KandoError('Something went wrong', undefined, raw);
+
+  it.each([
+    ['the empty block of the first call', {}],
+    ['the running block', { boardKey: 'TSK', releaseId: 'r1' }],
+    ['the block without release', { boardKey: 'TSK', releaseId: null }],
+  ])('passes %s through and asks for the release', async (_n, block) => {
+    const { calls } = await run({ targets: ['TSK'], block }, () => ({ nextTask: [entry] }));
+    expect(calls).toHaveLength(1);
+    expect(calls[0].variables.block).toEqual(block);
+    expect(calls[0].query).toContain('$block: NextTaskBlockInput');
+    expect(calls[0].query).toMatch(/releaseId releaseName/);
+  });
+
+  it('outputs the release of the block, and omits it without one', async () => {
+    const { out } = await run({ targets: ['TSK'], block: {} }, () => ({ nextTask: [entry] }));
+    expect(out).toMatchObject({ releaseId: 'r1', releaseName: 'v1.2' });
+    const none = await run({ targets: ['TSK'], block: {} }, () => ({
+      nextTask: [{ ...entry, releaseId: null, releaseName: null }],
+    }));
+    expect(none.out).not.toHaveProperty('releaseId');
+    expect(none.out).not.toHaveProperty('releaseName');
+  });
+
+  it('without block sends the query as before', async () => {
+    const { calls } = await run({ targets: ['TSK'] }, () => ({ nextTask: [] }));
+    expect(calls[0].query).not.toMatch(/\$block|NextTaskBlockInput|release/);
+    expect(calls[0].variables).not.toHaveProperty('block');
+  });
+
+  it('resolves a release NAME to its id (rebuilding a lost run header)', async () => {
+    const { calls } = await run({ targets: ['TSK'], block: { boardKey: 'TSK', release: 'v1.2' } }, (q) => {
+      if (q.includes('myBoards')) return { myBoards: [{ id: 'b1', key: 'TSK' }] };
+      if (q.includes('getBoard')) return { getBoard: { releases: [{ id: 'r1', name: 'v1.2' }] } };
+      return { nextTask: [entry] };
+    });
+    expect(calls.at(-1)!.variables.block).toEqual({ boardKey: 'TSK', releaseId: 'r1' });
+  });
+
+  it('refuses a release name without its board', async () => {
+    await expect(run({ targets: ['TSK'], block: { release: 'v1.2' } }, () => ({ nextTask: [] }))).rejects.toThrow(
+      /boardKey/,
+    );
+  });
+
+  // The messages an older backend answers with: graphql-js wording and AppSync's.
+  it.each([
+    ['graphql-js', ['Unknown type "NextTaskBlockInput".', 'Unknown argument "block" on field "Query.nextTask".']],
+    ['AppSync type', ['Validation error of type UnknownType: Unknown type NextTaskBlockInput']],
+    ['AppSync argument', ["Validation error of type UnknownArgument: Unknown field argument block @ 'nextTask'"]],
+    [
+      'AppSync field',
+      ["Validation error of type FieldUndefined: Field 'releaseId' in type 'NextTask' is undefined @ 'nextTask/releaseId'"],
+    ],
+  ])('falls back to the old query on an older backend (%s)', async (_n, raw) => {
+    const { out, calls } = await run({ targets: ['TSK'], requireTag: 'refined', block: {} }, (q) => {
+      if (q.includes('$block')) throw serverError(...(raw as string[]));
+      return { nextTask: [{ ...entry, releaseId: undefined, releaseName: undefined }] };
+    });
+    expect(out.ticket).toBe('TSK-1');
+    expect(calls).toHaveLength(2);
+    expect(calls[1].query).not.toMatch(/\$block|NextTaskBlockInput|release/);
+    expect(calls[1].variables).toEqual({
+      targets: ['TSK'],
+      excludeTags: ['human-needed', 'pending-ship'],
+      unblockingTags: ['pending-ship'],
+      requireTag: 'refined',
+    });
+  });
+
+  it('does not fall back on a domain error or an unrelated one', async () => {
+    for (const err of [new KandoError('nope', 'UNAUTHORIZED', ['UNAUTHORIZED']), serverError('Lambda timed out')]) {
+      const gql = vi.fn(async () => {
+        throw err;
+      });
+      const { host, tools } = capture();
+      registerLoopTools(host, gql as never);
+      await expect(tools.next_task({ targets: ['TSK'], block: {} })).rejects.toBe(err);
+      expect(gql).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('describes the block parameter', () => {
+    const { host, configs } = capture();
+    registerLoopTools(host, (async () => ({})) as never);
+    expect(configs.next_task.description).toMatch(/block.{0,80}board plus (one )?release/is);
+    expect(configs.next_task.inputSchema).toHaveProperty('block');
+  });
+});
+
 describe('loop_preview (KDO-180)', () => {
   const bucket = (tickets: string[]) => ({ count: tickets.length, tickets });
   const data = {
