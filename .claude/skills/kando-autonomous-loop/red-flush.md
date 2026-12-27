@@ -13,8 +13,9 @@ Read this when the flush waiter exits `1`. `<base>` and production are **broken*
 Only if **one ticket is clearly to blame** (the failure points into its diff):
 
 1. On the loop branch, `git revert --no-edit` its commits and the fixers' commits, newest first; a subtask takes the **whole story** with it, and so do batch tickets that **build on it**.
-2. Deliver the rest **exactly once** more (the flush procedure), with no further fixer.
-3. Green → the rest ships normally. The tickets taken out remove `pending-ship`, set `human-needed`, and get a comment naming the red run and their commits (reverted; re-applying means reverting the revert). The loop goes on.
+2. Deliver the rest **exactly once** more (the flush procedure), with no further fixer. Commits in a repo that already delivered green stay; say so in the comment.
+3. As soon as that merge is pushed, whatever the verdict, the tickets taken out remove `pending-ship`, set `human-needed`, and get a comment naming the red run and their commits (reverted; re-applying means reverting the revert).
+4. Green → the rest ships normally and the loop goes on.
 
 ## Otherwise: revert everything and stop
 

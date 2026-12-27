@@ -22,7 +22,12 @@ Write this to a file outside every repo (`<tmp>/probe.sh`; needs `sh`). A job th
 sha=$1; repo=$2
 runs=$(gh run list -R "$repo" --commit "$sha" --json databaseId,status,conclusion \
   --jq '.[] | "\(.databaseId) \(.status) \(.conclusion)"') || exit 3
-[ -n "$runs" ] || exit 2
+if [ -z "$runs" ]; then
+  # No run 10 minutes after the commit: none will come (path filters), see Pitfalls.
+  age=$(gh api "repos/$repo/commits/$sha" --jq '(now - (.commit.committer.date | fromdate)) | floor') || exit 3
+  [ "$age" -gt 600 ] && exit 0
+  exit 2
+fi
 echo "$runs" | grep -qv ' completed ' && exit 2
 verdict=0
 for id in $(echo "$runs" | awk '$3 != "success" && $3 != "skipped" && $3 != "neutral" {print $1}'); do

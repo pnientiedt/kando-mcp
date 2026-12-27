@@ -699,6 +699,41 @@ describe('fewer releases: blocks, culprit removal, CI not started (KDO-220)', ()
     expect(notStarted).toMatch(/branch stays/i);
   });
 
+  it('the next-run comment lists every repo of the ticket with all merge shas, or "not merged"', () => {
+    expect(notStarted).toMatch(/every repo of (the|that) ticket/i);
+    expect(notStarted).toMatch(/every merge (sha|commit) of this flush/i);
+    expect(notStarted).toContain('not merged');
+    expect(notStarted).toMatch(/newest `ci-not-started` comment counts/i);
+    expect(notStarted).toMatch(/only when (all|every)[^\n]*(on `<base>`|merged) and green/i);
+  });
+
+  it('never closes reverted or blocked work', () => {
+    expect(notStarted).toMatch(/later `shipped` or `blocked` comment/);
+    expect(notStarted).toContain('This reverts commit <merge sha>');
+    expect(redFlush).toMatch(/as soon as[^\n]*pushed[^\n]*whatever[^\n]*verdict/i);
+  });
+
+  it('the next run works in the kept branch and worktree, and a red result only stops', () => {
+    expect(notStarted).toMatch(/\.kando-loop\/<old-run-id>\/<repo>/);
+    expect(notStarted).toMatch(/Exit `1`[^\n]*no fixer, no revert/i);
+  });
+
+  it('needs-release saves the unreviewed commits on a branch before resetting', () => {
+    const save = blocks.indexOf('git branch kando-wip/KEY-N HEAD');
+    const reset = blocks.indexOf('git reset --keep <base-sha>');
+    expect(save).toBeGreaterThan(-1);
+    expect(reset).toBeGreaterThan(save);
+    expect(blocks).toMatch(/comment[^\n]*kando-wip\/KEY-N|kando-wip\/KEY-N[^\n]*comment/);
+    expect(blocks).toMatch(/conflict[^\n]*worker/i);
+    expect(blocks).toMatch(/delete[^\n]*only after[^\n]*(cherry-pick)[^\n]*push/i);
+  });
+
+  it('covers the rare cases of the review', () => {
+    expect(redFlush).toMatch(/already (delivered|shipped) green[^\n]*stay/i);
+    expect(skill).toMatch(/without a container[^\n]*right after/i);
+    expect(blocks).toMatch(/`blocks: false`[^\n]*one board at a time/i);
+  });
+
   it('the delivery section of this repo no longer forbids batching', () => {
     const claude = read(join(root, 'CLAUDE.md'));
     expect(claude).not.toMatch(/do not batch changes up until a Kando release/i);

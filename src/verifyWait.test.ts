@@ -512,7 +512,7 @@ describe.skipIf(process.platform === 'win32')('GitHub Actions probe in verify-co
         'case "$1 $2" in',
         '  "run list") printf "%s" "$RUNS" ;;',
         '  "run view") printf "%s" "$JOBS" ;;',
-        '  "api "*) case "$2" in *check-runs/7*) printf "The job was not started because of billing" ;; esac ;;',
+        '  "api "*) case "$2" in *check-runs/7*) printf "The job was not started because of billing" ;; */commits/*) printf "%s" "$AGE" ;; esac ;;',
         'esac',
         '',
       ].join('\n'),
@@ -521,13 +521,18 @@ describe.skipIf(process.platform === 'win32')('GitHub Actions probe in verify-co
   });
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-  const probe = (runs: string, jobs = '') =>
+  const probe = (runs: string, jobs = '', age = '5') =>
     new Promise<number | null>((resolve) => {
       const c = spawn('sh', [join(dir, 'probe.sh'), 'abc123', 'o/r'], {
-        env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, RUNS: runs, JOBS: jobs },
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, RUNS: runs, JOBS: jobs, AGE: age },
       });
       c.on('close', resolve);
     });
+
+  // A push filtered out by path rules never gets a run: `2` would be forever.
+  it('turns green once no run appeared within the grace period', async () => {
+    expect(await probe('', '', '900')).toBe(0);
+  });
 
   it('is in the document', () => {
     expect(script).toContain('The job was not started because');

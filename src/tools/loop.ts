@@ -100,7 +100,7 @@ export function registerLoopTools(server: ToolHost, gql: Gql, tags: TagNames = D
         'are standalone stories and subtasks, never a container story. ' +
         'With `block` the order is block by block, a block being one board plus one release (no release is a block ' +
         'of its own per board): the running block is served first, and the result names its releaseId/releaseName ' +
-        '(both omitted without a release, or on an older Kando, which orders as without `block`).',
+        '(both omitted without a release). An older Kando ignores block order; the result then says blocks:false.',
       inputSchema: {
         target: z.string().optional().describe('one board key/id, or a ticket KEY-N'),
         targets: z.array(z.string()).optional().describe('several board keys / KEY-N, selected over jointly'),
@@ -124,6 +124,7 @@ export function registerLoopTools(server: ToolHost, gql: Gql, tags: TagNames = D
       // Outside the try: its errors are about the block, not the targets.
       const blockVar = block && (await wireBlock(gql, block));
       let list: any[];
+      let flags: { blocks?: false } = {};
       try {
         const vars: Record<string, unknown> = {
           ...(targets && targets.length ? { targets } : { target }),
@@ -132,15 +133,19 @@ export function registerLoopTools(server: ToolHost, gql: Gql, tags: TagNames = D
           ...(requireTag ? { requireTag } : {}),
         };
         let data: any;
+        let oldBackend = false;
         if (blockVar) {
           try {
             data = await gql(NEXT_TASK_BLOCK, { ...vars, block: blockVar });
           } catch (e) {
             if (!rejectsBlock(e)) throw e;
+            oldBackend = true;
           }
         }
         data ??= await gql(NEXT_TASK, vars);
         list = data.nextTask ?? [];
+        // The loop has to know that this order was not block by block.
+        if (oldBackend) flags = { blocks: false };
       } catch (e) {
         // BAD_INPUT's table message is write-shaped ("that didn't save"), which
         // is wrong on a read. The server does not say which of the two causes
@@ -155,7 +160,7 @@ export function registerLoopTools(server: ToolHost, gql: Gql, tags: TagNames = D
         throw e;
       }
       const top = list[0];
-      if (!top) return toolText({ none: true });
+      if (!top) return toolText({ none: true, ...flags });
       return toolText({
         ticket: top.ticket ?? null,
         // The wire says STORY/SUBTASK; this tool has always said story/subtask.
@@ -165,6 +170,7 @@ export function registerLoopTools(server: ToolHost, gql: Gql, tags: TagNames = D
         columnId: top.columnId,
         title: top.title,
         ...(top.releaseId ? { releaseId: top.releaseId, releaseName: top.releaseName ?? null } : {}),
+        ...flags,
       });
     },
   );

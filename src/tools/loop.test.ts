@@ -356,6 +356,8 @@ describe('next_task — block (KDO-220)', () => {
       return { nextTask: [{ ...entry, releaseId: undefined, releaseName: undefined }] };
     });
     expect(out.ticket).toBe('TSK-1');
+    // The loop must know that this order is not by block.
+    expect(out.blocks).toBe(false);
     expect(calls).toHaveLength(2);
     expect(calls[1].query).not.toMatch(/\$block|NextTaskBlockInput|release/);
     expect(calls[1].variables).toEqual({
@@ -364,6 +366,16 @@ describe('next_task — block (KDO-220)', () => {
       unblockingTags: ['pending-ship'],
       requireTag: 'refined',
     });
+  });
+
+  it('says blocks:false only after a fallback, also with nothing to do', async () => {
+    const old = await run({ targets: ['TSK'], block: {} }, (q) => {
+      if (q.includes('$block')) throw serverError('Unknown type "NextTaskBlockInput".');
+      return { nextTask: [] };
+    });
+    expect(old.out).toEqual({ none: true, blocks: false });
+    const current = await run({ targets: ['TSK'], block: {} }, () => ({ nextTask: [] }));
+    expect(current.out).toEqual({ none: true });
   });
 
   it('does not fall back on a domain error or an unrelated one', async () => {

@@ -81,7 +81,7 @@ If the header is missing when you resume, rebuild it: `get_board` per board, `gi
 6. Read the worker's final report and **verify** it via `get_ticket`:
    - `pushed` → the ticket MUST carry `claude` + `pending-ship`, sit in the in-progress column, and carry a `plan` comment and a `done` comment naming the touched repos. It is **not** Done — you set that at the flush.
    - `blocked` → the ticket MUST carry `claude` + `human-needed`. Count it toward the circuit breaker.
-7. **Call `next_task` here** (with the running `block`) and carry its result into step 1 — one call, used for both. **Flush only for a reason in `blocks.md`**: its ticket is of another block, or a `release-now` / `release due` whose container has ended. A `needs-release` hand-back (step 3 or 4) is handled there too.
+7. **Call `next_task` here** (with the running `block`) and carry its result into step 1 — one call, used for both. **Flush only for a reason in `blocks.md`**: its ticket is of another block; `release-now` without a container ships right after that ticket, inside one when the container ends. A `needs-release` hand-back (step 3 or 4) is handled there too.
 
 ### Ending the run
 
